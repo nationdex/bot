@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/EdexLabs/ForgeVSC/main/forgeconfig.schema.json",
   "extensions": [
-    "github:tryforge/ForgeScript#main",
+    "github:tryforge/ForgeScript#dev",
     "github:tryforge/ForgeCanvas#dev",
     {
       "extension": "@nationdex/db",

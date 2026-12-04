@@ -11,6 +11,7 @@ Project Nationdex 2026 is a Discord collectible bot built with Bun, TypeScript, 
 ### Requirements
 
 - Bun 1.4.3 or newer
+  Use Bun 1.4.4 or newer to run the repository formatter.
 - A Discord application and bot token
 - A home server ID for staff commands and access controls
 
