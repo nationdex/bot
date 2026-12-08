@@ -232,8 +232,16 @@ export async function extrasOperation(operation: string, rawBody = '', source: '
     const approved = config.catalogue.find(item => item.id === body.id && item.ref === body.ref);
     if (!approved) return { status: 403, error: 'Extra and commit are not approved by the host catalogue.' };
     if (items.length >= 100 && !items.some(item => item.id === approved.id)) return { status: 409, error: 'The installed extras limit has been reached.' };
+    const previous = items.find(item => item.id === approved.id);
     const extra = await install(approved);
     await save([...items.filter(item => item.id !== extra.id), extra]);
+    if (previous && directoryKey(previous) !== directoryKey(extra)) {
+      try {
+        await rm(path.join(root(), directoryKey(previous)), { recursive: true, force: true });
+      } catch (error) {
+        console.warn('Could not remove the previous version of extra ' + extra.id + ':', error);
+      }
+    }
     return { status: 200, extra, restartRequired: true };
   } catch (error) {
     console.error('Extras operation failed:', error);
