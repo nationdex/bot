@@ -344,7 +344,7 @@ export class Collectibles extends ForgeExtension {
 export const collectibles = new Collectibles();
 
 export async function runCliValidation(): Promise<ValidationReport> {
-  const { DataBase } = require('@nationdex/db/dist/util/database');
+  const { DataBase } = require('@nationdex/db/database');
   const { TypedEmitter } = require('tiny-typed-emitter');
 
   const emitter = new TypedEmitter();
