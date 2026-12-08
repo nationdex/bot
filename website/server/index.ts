@@ -5,6 +5,7 @@ import { handlePanel } from './users';
 import { proxyBot, proxyCardImage, useBotRunner, type BotRunner } from './proxy';
 import { accepted, json } from './util';
 import { getMeta, setMeta } from './db';
+import { handleCurrencies } from './currencies';
 
 // The built UI sits next to the bot (cwd/website/dist), also when everything runs from one compiled binary.
 const distDir = path.join(process.cwd(), 'website', 'dist');
@@ -142,6 +143,10 @@ async function route(req: Request): Promise<Response> {
       if (!hasPermission(me, permission)) return json({ error: 'Forbidden' }, 403);
       const data = await handleData(req, pathname, url.searchParams);
       if (data) return data;
+    }
+    if (pathname === '/api/panel/currencies') {
+      if (me.role !== 'owner') return json({ error: 'Only the panel owner can manage currencies.' }, 403);
+      return handleCurrencies(req);
     }
     if (pathname === '/api/panel/extras/settings') {
       if (me.role !== 'owner') return json({ error: 'Only the panel owner can manage remote extras.' }, 403);

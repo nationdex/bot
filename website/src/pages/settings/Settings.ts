@@ -1,5 +1,6 @@
 import './ThemeSettings';
 import './RemoteExtrasSettings';
+import './CurrencySettings';
 import '@/components/layout/InstallApp';
 import { admin } from '@/lib/admin-classes';
 import {
@@ -28,6 +29,9 @@ const template = document.createElement('template');
 template.innerHTML = `
 <div class="w-full space-y-4 sm:space-y-6">
   <pnd-install-app></pnd-install-app>
+  <div data-currencies hidden class="rounded-lg ${admin.card} p-5 space-y-4">
+    <h3 class="text-sm font-medium ${admin.fg}">Currencies</h3>
+  </div>
   <div data-extras hidden class="rounded-lg ${admin.card} overflow-hidden">
     <div class="p-5">
       <h3 class="text-sm font-medium ${admin.fg}">Remote extras</h3>
@@ -114,6 +118,9 @@ export class PanelSettings extends HTMLElement {
     this.querySelector('[data-action="reset"]')!.addEventListener('click', () => this.save(defaultAnimationPrefs));
     this.reduced.addEventListener('change', this.update);
     this.update();
+    const currencies = this.querySelector<HTMLElement>('[data-currencies]')!;
+    currencies.hidden = !this.isOwner;
+    if (this.isOwner) currencies.append(document.createElement('pnd-currency-settings'));
     this.querySelector<HTMLElement>('[data-extras]')!.hidden = !this.isOwner;
     this.querySelector('[data-form="theme"]')!.append(document.createElement('pnd-theme-settings'));
     if (this.isOwner) this.querySelector('[data-form="extras"]')!.append(document.createElement('pnd-remote-extras'));

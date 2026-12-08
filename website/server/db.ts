@@ -43,6 +43,14 @@ export async function initPanelDb(pg: Pg): Promise<void> {
   );
 
   await db.query('CREATE TABLE IF NOT EXISTS panel_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS player_currency_balances (
+      player_id TEXT NOT NULL,
+      currency_id UUID NOT NULL,
+      amount BIGINT NOT NULL CHECK (amount BETWEEN 0 AND 9007199254740991),
+      PRIMARY KEY (player_id, currency_id)
+    )
+  `);
   await initCatchIndex();
 
   const count = await db.query('SELECT COUNT(*) AS count FROM panel_groups');
@@ -545,5 +553,31 @@ export async function discordPanelAccount(
     const id = Number(row.rows[0].id);
     await tx.query('INSERT INTO panel_discord_accounts (discord_id,user_id) VALUES ($1,$2)', [discordId, id]);
     return id;
+  });
+}
+
+export async function playerCurrencyBalance(player: string, currency: string, reward = 0): Promise<number> {
+  if (!/^\d{17,20}$/.test(player) || !Number.isSafeInteger(reward) || reward < 0) {
+    throw new Error('Expected a player ID and a non-negative whole reward.');
+  }
+  return db.transaction(async (tx) => {
+    const config = await tx.query("SELECT value FROM panel_meta WHERE key = 'currencies' FOR SHARE");
+    const currencies = JSON.parse(config.rows[0]?.value ?? '{"currencies":[]}').currencies as Array<{ id: string }>;
+    if (!currencies.some(({ id }) => id === currency)) throw new Error('Unknown currency.');
+    const params = [player, currency];
+    if (reward === 0) {
+      const result = await tx.query(
+        'SELECT amount FROM player_currency_balances WHERE player_id = $1 AND currency_id = $2',
+        params,
+      );
+      return Number(result.rows[0]?.amount ?? 0);
+    }
+    const result = await tx.query(
+      `INSERT INTO player_currency_balances (player_id, currency_id, amount) VALUES ($1, $2, $3)
+       ON CONFLICT (player_id, currency_id) DO UPDATE SET amount = player_currency_balances.amount + EXCLUDED.amount
+       RETURNING amount`,
+      [...params, reward],
+    );
+    return Number(result.rows[0].amount);
   });
 }
