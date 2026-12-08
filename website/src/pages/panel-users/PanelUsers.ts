@@ -361,7 +361,7 @@ export class PanelUsersPage extends HTMLElement {
     const password = isUser ? input(user ? 'New Password (optional)' : 'Password', '', 'password') : undefined;
     if (password) {
       password.required = !user;
-      password.minLength = 4;
+      password.minLength = 15;
       password.autocomplete = 'new-password';
     }
     const role = node('select', fieldStyle);

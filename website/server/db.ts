@@ -340,25 +340,30 @@ export async function updatePanelUser(
     permissions?: string[];
   },
 ): Promise<void> {
-  const cur = (await db.query('SELECT * FROM panel_users WHERE id = $1', [id])).rows[0] as DbPanelUser | undefined;
-  if (!cur) return;
+  await db.transaction(async (tx) => {
+    const cur = (await tx.query('SELECT * FROM panel_users WHERE id = $1', [id])).rows[0] as DbPanelUser | undefined;
+    if (!cur) return;
 
-  await db.query(
-    `
-    UPDATE panel_users
-    SET username = $1, password_hash = $2, display_name = $3, role = $4, group_id = $5, permissions = $6
-    WHERE id = $7
-  `,
-    [
-      data.username ?? cur.username,
-      data.passwordHash ?? cur.password_hash,
-      data.displayName ?? cur.display_name,
-      data.role ?? cur.role,
-      data.groupId !== undefined ? data.groupId : cur.group_id,
-      data.permissions !== undefined ? JSON.stringify(data.permissions) : cur.permissions,
-      id,
-    ],
-  );
+    await tx.query(
+      `
+      UPDATE panel_users
+      SET username = $1, password_hash = $2, display_name = $3, role = $4, group_id = $5, permissions = $6
+      WHERE id = $7
+    `,
+      [
+        data.username ?? cur.username,
+        data.passwordHash ?? cur.password_hash,
+        data.displayName ?? cur.display_name,
+        data.role ?? cur.role,
+        data.groupId !== undefined ? data.groupId : cur.group_id,
+        data.permissions !== undefined ? JSON.stringify(data.permissions) : cur.permissions,
+        id,
+      ],
+    );
+    if (data.passwordHash !== undefined) {
+      await tx.query('DELETE FROM panel_sessions WHERE user_id = $1', [id]);
+    }
+  });
 }
 
 export async function deletePanelUser(id: number): Promise<void> {
@@ -367,7 +372,10 @@ export async function deletePanelUser(id: number): Promise<void> {
 
 export async function setOwner(newOwnerId: number): Promise<void> {
   await db.transaction(async (tx) => {
-    await tx.query("UPDATE panel_users SET role = 'admin' WHERE role = 'owner'");
+    await tx.query(
+      "UPDATE panel_users SET role = 'admin', permissions = '[]', group_id = NULL WHERE role = 'owner' AND id <> $1",
+      [newOwnerId],
+    );
     await tx.query("UPDATE panel_users SET role = 'owner', permissions = $1 WHERE id = $2", [
       JSON.stringify(['*']),
       newOwnerId,

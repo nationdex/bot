@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import {
   createInitialPanelOwner,
   discordPanelAccount,
@@ -12,8 +12,8 @@ import {
   purgeExpiredSessions,
   type PanelUserWithGroup,
 } from './db';
-import { hashPassword, verifyPassword } from './password';
-import { json, readJson } from './util';
+import { hashPassword, passwordRule, validNewPassword, verifyPassword } from './password';
+import { json, readAuthJson } from './util';
 
 const COOKIE = 'admin_session';
 const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
@@ -55,48 +55,86 @@ async function startSession(req: Request, userId: number): Promise<Response> {
   return json({ ok: true, user }, 200, { 'Set-Cookie': sessionCookie(token, SESSION_MS / 1000, isSecure(req)) });
 }
 
-export async function handleAuth(req: Request, path: string): Promise<Response> {
+const attemptWindow = 60_000;
+const attempts = new Map<string, { count: number; expires: number }>();
+let credentialRequests = 0;
+
+function allowAuthAttempt(key: string): boolean {
+  const now = Date.now();
+  for (const [ip, entry] of attempts) if (entry.expires <= now) attempts.delete(ip);
+  let entry = attempts.get(key);
+  if (!entry) {
+    if (attempts.size >= 2048) return false;
+    entry = { count: 0, expires: now + attemptWindow };
+    attempts.set(key, entry);
+  }
+  if (entry.count >= 12) return false;
+  entry.count++;
+  return true;
+}
+
+async function passwordAuth(req: Request, path: string, clientIp: string): Promise<Response> {
+  if (!allowAuthAttempt(clientIp) || credentialRequests >= 8) {
+    return json({ ok: false, error: 'Too many authentication attempts. Try again shortly.' }, 429, {
+      'Retry-After': '60',
+    });
+  }
+  credentialRequests++;
+  try {
+    const body = await readAuthJson(req);
+    if (body instanceof Response) return body;
+    const { password } = body;
+    const username = typeof body.username === 'string' ? body.username.trim() : '';
+    if (path === '/api/auth/setup') {
+      if (await hasPassword()) return json({ ok: false, error: 'Admin panel is already configured.' }, 403);
+      const setupToken = process.env.PANEL_SETUP_TOKEN;
+      if (!setupToken || setupToken.length < 32) {
+        return json({ ok: false, error: 'Password setup requires PANEL_SETUP_TOKEN on the server.' }, 403);
+      }
+      const digest = (value: string) => createHash('sha256').update(value).digest();
+      if (typeof body.setupToken !== 'string' || !timingSafeEqual(digest(body.setupToken), digest(setupToken))) {
+        return json({ ok: false, error: 'Invalid panel setup token.' }, 403);
+      }
+      if (!validNewPassword(password)) return json({ ok: false, error: passwordRule }, 400);
+      const userId = await createInitialPanelOwner({
+        username: username || 'admin',
+        passwordHash: await hashPassword(password),
+        displayName: typeof body.displayName === 'string' ? body.displayName.trim() || 'Panel Owner' : 'Panel Owner',
+      });
+      if (userId === null) return json({ ok: false, error: 'Admin panel is already configured.' }, 403);
+      return await startSession(req, userId);
+    }
+
+    if (typeof password !== 'string' || !password) {
+      return json({ ok: false, error: 'Password is required.' }, 400);
+    }
+    let target = await getPanelUserByUsername(username || 'admin');
+    if (!target && !username) {
+      const first = (await getPanelUsers())[0];
+      if (first) target = await getPanelUserByUsername(first.username);
+    }
+    if (!target || !(await verifyPassword(password, target.password_hash))) {
+      return json({ ok: false, error: 'Invalid username or password.' }, 401);
+    }
+    return await startSession(req, target.id);
+  } finally {
+    credentialRequests--;
+  }
+}
+
+export async function handleAuth(req: Request, path: string, clientIp = 'unknown'): Promise<Response> {
   const post = req.method === 'POST';
 
   if (req.method === 'GET' && path === '/api/auth/status')
     return json({ needsSetup: !(await hasPassword()), discordEnabled: discordConfig() !== null });
-  if (req.method === 'GET' && path.startsWith('/api/auth/discord/')) return discordAuth(req, path);
+  if (req.method === 'GET' && path.startsWith('/api/auth/discord/')) return discordAuth(req, path, clientIp);
 
   if (req.method === 'GET' && path === '/api/auth/session') {
     const user = await authUser(req);
     return json({ authenticated: !!user, user });
   }
 
-  if (post && path === '/api/auth/setup') {
-    if (await hasPassword()) return json({ ok: false, error: 'Admin panel is already configured.' }, 403);
-    const body = await readJson(req);
-    const password = String(body.password || '');
-    if (password.length < 4) return json({ ok: false, error: 'Password must be at least 4 characters.' }, 400);
-    const userId = await createInitialPanelOwner({
-      username: String(body.username || 'admin').trim() || 'admin',
-      passwordHash: hashPassword(password),
-      displayName: String(body.displayName || 'Panel Owner').trim() || 'Panel Owner',
-    });
-    if (userId === null) return json({ ok: false, error: 'Admin panel is already configured.' }, 403);
-    return startSession(req, userId);
-  }
-
-  if (post && path === '/api/auth/login') {
-    const body = await readJson(req);
-    const password = String(body.password || '');
-    const username = String(body.username || '').trim();
-    if (!password) return json({ ok: false, error: 'Password is required.' }, 400);
-
-    let target = await getPanelUserByUsername(username || 'admin');
-    if (!target && !username) {
-      const first = (await getPanelUsers())[0];
-      if (first) target = await getPanelUserByUsername(first.username);
-    }
-    if (!target || !verifyPassword(password, target.password_hash)) {
-      return json({ ok: false, error: 'Invalid username or password.' }, 401);
-    }
-    return startSession(req, target.id);
-  }
+  if (post && (path === '/api/auth/setup' || path === '/api/auth/login')) return passwordAuth(req, path, clientIp);
 
   if (post && path === '/api/auth/logout') {
     const token = sessionToken(req);
@@ -107,7 +145,8 @@ export async function handleAuth(req: Request, path: string): Promise<Response> 
   return json({ error: 'Not found' }, 404);
 }
 
-const oauthStates = new Map<string, number>();
+const oauthStateLifetime = 300_000;
+const oauthStates = new Map<string, { expires: number; peer: string }>();
 const OAUTH_COOKIE = 'panel_discord_state';
 function discordConfig() {
   const clientId = process.env.PANEL_DISCORD_CLIENT_ID;
@@ -133,16 +172,23 @@ function discordConfig() {
     return null;
   }
 }
-async function discordAuth(req: Request, path: string): Promise<Response> {
+async function discordAuth(req: Request, path: string, clientIp: string): Promise<Response> {
   const config = discordConfig();
   if (!config) return json({ error: 'Discord sign-in is not configured.' }, 404);
   const cookie = (value: string, maxAge: number) =>
     `${OAUTH_COOKIE}=${value}; Path=/api/auth/discord; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${config.secure ? '; Secure' : ''}`;
   if (path === '/api/auth/discord/start') {
-    for (const [state, expires] of oauthStates) if (expires <= Date.now()) oauthStates.delete(state);
-    if (oauthStates.size >= 200) return json({ error: 'Sign-in is busy. Try again shortly.' }, 429);
+    const now = Date.now();
+    let peerPending = 0;
+    for (const [state, pending] of oauthStates) {
+      if (pending.expires <= now) oauthStates.delete(state);
+      else if (pending.peer === clientIp) peerPending++;
+    }
+    if (peerPending >= 8 || oauthStates.size >= 200) {
+      return json({ error: 'Sign-in is busy. Try again shortly.' }, 429, { 'Retry-After': '300' });
+    }
     const state = randomBytes(32).toString('hex');
-    oauthStates.set(state, Date.now() + 300000);
+    oauthStates.set(state, { expires: now + oauthStateLifetime, peer: clientIp });
     const url = new URL('https://discord.com/oauth2/authorize');
     url.search = new URLSearchParams({
       client_id: config.clientId,
@@ -161,7 +207,7 @@ async function discordAuth(req: Request, path: string): Promise<Response> {
   const url = new URL(req.url),
     state = url.searchParams.get('state') ?? '';
   const bound = new Bun.CookieMap(req.headers.get('cookie') ?? '').get(OAUTH_COOKIE);
-  const expires = oauthStates.get(state) ?? 0;
+  const expires = oauthStates.get(state)?.expires ?? 0;
   const fail = () =>
     new Response(null, {
       status: 303,
@@ -214,7 +260,7 @@ async function discordAuth(req: Request, path: string): Promise<Response> {
       String(user.global_name || user.username || 'Discord user').slice(0, 100),
       config.ownerId,
       allowed,
-      hashPassword(randomBytes(48).toString('hex')),
+      await hashPassword(randomBytes(48).toString('hex')),
     );
     if (id === null) return fail();
     const session = await startSession(

@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { cachedAnswer, invalidateData } from './data';
-import { json } from './util';
+import { json, readBoundedText } from './util';
 
 export type BotRunner = (code: string) => Promise<string>;
 let run: BotRunner = async () => {
@@ -128,33 +128,41 @@ async function read(url: string, search: string): Promise<unknown> {
 }
 
 // The caller authenticates the panel session and checks the exact method/path permission.
+let activeWrites = 0;
+
 export async function proxyBot(req: Request, url: string, search: string, actor: string): Promise<Response> {
   const target = botPath(url);
   if (req.method === 'POST') {
     const operation = writes.find(([pattern]) => pattern.test(target));
     if (!operation) return json({ error: 'Not Found' }, 404);
     const [pattern, code, action, limit] = operation;
-    const body = await req.text();
-    if (body.length > limit) return json({ error: 'The request body is too large.' }, 413);
-    if (body) {
-      try {
-        JSON.parse(body);
-      } catch {
-        return json({ error: 'Invalid JSON' }, 400);
+    if (activeWrites >= 4) return json({ error: 'Panel writes are busy.' }, 503, { 'Retry-After': '1' });
+    activeWrites++;
+    try {
+      const body = await readBoundedText(req, limit);
+      if (body instanceof Response) return body;
+      if (body) {
+        try {
+          JSON.parse(body);
+        } catch {
+          return json({ error: 'Invalid JSON' }, 400);
+        }
       }
+      const id = pattern.exec(target)?.[1] ?? '';
+      const result = JSON.parse(await run('$let[id;' + value(id) + ']$let[body;' + value(body) + ']' + code));
+      const status = Number(result.status);
+      if (!Number.isInteger(status) || status < 100 || status > 599) throw new Error('Invalid bot response');
+      if (status === 200) {
+        invalidateData();
+        await run('$accessLog[' + value(actor) + ';' + value('panel:' + action) + ';;' + value(id) + ']');
+      }
+      return json(
+        { ...result, ok: status === 200, statusText: status === 200 ? 'OK' : (result.error ?? 'Error') },
+        status,
+      );
+    } finally {
+      activeWrites--;
     }
-    const id = pattern.exec(target)?.[1] ?? '';
-    const result = JSON.parse(await run('$let[id;' + value(id) + ']$let[body;' + value(body) + ']' + code));
-    const status = Number(result.status);
-    if (!Number.isInteger(status) || status < 100 || status > 599) throw new Error('Invalid bot response');
-    if (status === 200) {
-      invalidateData();
-      await run('$accessLog[' + value(actor) + ';' + value('panel:' + action) + ';;' + value(id) + ']');
-    }
-    return json(
-      { ...result, ok: status === 200, statusText: status === 200 ? 'OK' : (result.error ?? 'Error') },
-      status,
-    );
   }
   try {
     return await cachedAnswer(req, 'bot:' + target + search, 10_000, () => read(target, search), false);

@@ -79,7 +79,7 @@ const BOT_WRITE_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   ],
 ];
 
-async function route(req: Request): Promise<Response> {
+async function route(req: Request, clientIp?: string): Promise<Response> {
   const url = new URL(req.url);
   let pathname: string;
   try {
@@ -107,7 +107,7 @@ async function route(req: Request): Promise<Response> {
       return json({ error: 'Cross-origin panel mutations are forbidden.' }, 403);
     }
   }
-  if (pathname.startsWith('/api/auth/')) return handleAuth(req, pathname);
+  if (pathname.startsWith('/api/auth/')) return handleAuth(req, pathname, clientIp);
 
   // Keep path segments stable between the permission check and upstream URL parsing.
   if (
@@ -130,7 +130,7 @@ async function route(req: Request): Promise<Response> {
       const rules = read ? BOT_READ_RULES : req.method === 'POST' ? BOT_WRITE_RULES : [];
       const permission = rules.find(([pattern]) => pattern.test(pathname.slice('/api/bot'.length)))?.[1];
       if (!permission || !hasPermission(me, permission)) return json({ error: 'Forbidden' }, 403);
-      const data = await handleData(req, pathname, url.searchParams);
+      const data = await handleData(req, pathname, url.searchParams, me.id);
       return data ?? proxyBot(req, pathname, url.search, `panel:${me.id}`);
     }
     if (pathname.startsWith('/api/panel/data/')) {
@@ -141,7 +141,7 @@ async function route(req: Request): Promise<Response> {
             ? 'manage_users'
             : 'view_dashboard';
       if (!hasPermission(me, permission)) return json({ error: 'Forbidden' }, 403);
-      const data = await handleData(req, pathname, url.searchParams);
+      const data = await handleData(req, pathname, url.searchParams, me.id);
       if (data) return data;
     }
     if (pathname === '/api/panel/currencies') {
@@ -269,9 +269,9 @@ export function startPanelServer(opts: {
     port: opts.port,
     hostname: opts.hostname,
     ...(opts.tls ? { tls: { cert: Bun.file(opts.tls.cert), key: Bun.file(opts.tls.key) } } : {}),
-    fetch: async (req) => {
+    fetch: async (req, server) => {
       const started = performance.now();
-      const res = await route(req).catch((err) => {
+      const res = await route(req, server.requestIP(req)?.address).catch((err) => {
         console.error('Admin panel request failed:', err);
         return json({ error: 'Internal Server Error' }, 500);
       });

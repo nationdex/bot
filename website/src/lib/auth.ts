@@ -82,8 +82,8 @@ export async function login(password: string, username?: string): Promise<AuthRe
   return keepSession(await post('/api/auth/login', { password, username }), password, username);
 }
 
-export async function setupPassword(password: string, username?: string, displayName?: string): Promise<AuthResult> {
-  return keepSession(await post('/api/auth/setup', { password, username, displayName }), password, username || 'admin');
+export async function setupPassword(password: string, setupToken: string, username?: string): Promise<AuthResult> {
+  return keepSession(await post('/api/auth/setup', { password, setupToken, username }), password, username || 'admin');
 }
 
 export async function logout(): Promise<void> {

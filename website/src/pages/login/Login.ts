@@ -29,7 +29,10 @@ template.innerHTML = `
         <label for="admin-password" class="${labelClass}">Password</label>
         <input id="admin-password" type="password" class="${inputClass}" autocomplete="current-password" required minlength="4">
       </div>
-      <p data-setup class="text-xs text-[var(--admin-muted)]" hidden>Initial setup: create your owner account credentials.</p>
+      <div data-setup hidden>
+        <label for="admin-setup-token" class="${labelClass}">Setup token</label>
+        <input id="admin-setup-token" type="password" class="${inputClass}" autocomplete="off" disabled>
+      </div>
       <p data-error class="text-xs text-rose-400 font-medium" role="alert" hidden></p>
       <button type="submit" class="inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium disabled:pointer-events-none disabled:opacity-50 h-10 px-4 py-2 w-full bg-[var(--admin-accent)] text-[var(--admin-accent-fg)] hover:opacity-90 transition-opacity">Sign in</button>
     </form>
@@ -55,6 +58,7 @@ class PanelLogin extends HTMLElement {
     const error = this.querySelector<HTMLElement>('[data-error]')!;
     const username = form.querySelector<HTMLInputElement>('#admin-username')!;
     const password = form.querySelector<HTMLInputElement>('#admin-password')!;
+    const setupToken = form.querySelector<HTMLInputElement>('#admin-setup-token')!;
     const submit = form.querySelector('button')!;
     const setError = (message: string) => {
       error.textContent = message;
@@ -80,7 +84,10 @@ class PanelLogin extends HTMLElement {
     if (needsSetup) {
       this.querySelector('[data-subtitle]')!.textContent = 'Create panel owner account';
       form.querySelector<HTMLElement>('[data-setup]')!.hidden = false;
+      setupToken.disabled = false;
+      setupToken.required = true;
       password.autocomplete = 'new-password';
+      password.minLength = 15;
       submit.textContent = 'Create owner account';
     }
 
@@ -91,7 +98,7 @@ class PanelLogin extends HTMLElement {
       submit.disabled = true;
       try {
         const result = needsSetup
-          ? await setupPassword(password.value, username.value, 'Panel Owner')
+          ? await setupPassword(password.value, setupToken.value, username.value)
           : await login(password.value, username.value);
         if (result.ok) this.complete?.(result.user);
         else setError(result.error ?? 'Sign in failed.');

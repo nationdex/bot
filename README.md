@@ -53,6 +53,8 @@ The panel is served by the bot's Bun process. It uses `website/dist` for its bui
 
 For public access, put the panel behind HTTPS. The panel can also serve HTTPS directly with certificate and key paths configured in `website/.env`; see [the deployment guide](website/deploy/README.md) for Nginx and tunnel examples.
 
+To create the first owner with a password, generate a random setup token with `openssl rand -hex 32` and set it as `PANEL_SETUP_TOKEN` in `website/.env` or the bot's `.env`. Restart the bot, enter that token on the setup form, and remove it from the environment after creating the account. Existing accounts and initial setup through the configured Discord owner do not require a setup token.
+
 ### Discord panel sign-in
 
 Optional Discord sign-in is configured in `website/.env` (or the bot's `.env`): set `PANEL_DISCORD_CLIENT_ID`, `PANEL_DISCORD_CLIENT_SECRET`, `PANEL_DISCORD_REDIRECT_URI`, and `PANEL_DISCORD_OWNER_ID`. Register the exact callback URL, `https://your-panel.example/api/auth/discord/callback`, in the Discord application's OAuth2 settings. HTTP is accepted only for localhost development. The login page then offers **Continue with Discord**, including during initial setup.

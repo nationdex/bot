@@ -7,10 +7,12 @@ import { accepted, json } from './util';
 const TTL_MS = 30_000;
 
 type Bytes = Uint8Array<ArrayBuffer>;
-type Entry = { at: number; ttl: number; body: string; etag: string; gz: Bytes | null; br: Bytes | null };
+type Entry = { size: number; at: number; ttl: number; body: string; etag: string; gz: Bytes | null; br: Bytes | null };
 // Answers above this size (the raw table dumps nothing in the panel asks for anymore) are sent as they are and never kept.
 const MAX_CACHED_BYTES = 2_000_000;
 const cache = new Map<string, Entry>();
+const MAX_CACHE_BYTES = 16 * 1024 * 1024;
+let cachedBytes = 0;
 const pending = new Map<string, Promise<Entry>>();
 
 // PGlite runs inside this process, so a panel query is time the bot does not get. Panel queries run one at a time and
@@ -36,39 +38,51 @@ function exclusive<T>(job: () => Promise<T>): Promise<T> {
   return run;
 }
 
-// Per-session token bucket: a browser tab never needs more than a handful of data requests a second.
-const buckets = new Map<string, { tokens: number; at: number }>();
+// Per-account token bucket: a browser tab never needs more than a handful of data requests a second.
+const buckets = new Map<number, { tokens: number; at: number }>();
 const BURST = 20;
 const REFILL_PER_SEC = 8;
-function allow(req: Request): boolean {
-  const key = (req.headers.get('cookie') ?? '').slice(0, 200);
+function allow(key: number): boolean {
   const now = Date.now();
+  if (buckets.size >= 500 && !buckets.has(key)) {
+    for (const [id, bucket] of buckets) if (now - bucket.at > 60_000) buckets.delete(id);
+    if (buckets.size >= 500) return false;
+  }
   const b = buckets.get(key) ?? { tokens: BURST, at: now };
   b.tokens = Math.min(BURST, b.tokens + ((now - b.at) / 1000) * REFILL_PER_SEC);
   b.at = now;
   const ok = b.tokens >= 1;
   if (ok) b.tokens -= 1;
   buckets.set(key, b);
-  if (buckets.size > 500) for (const [k, v] of buckets) if (now - v.at > 60_000) buckets.delete(k);
   return ok;
 }
 
 // Panel writes (and the bot's own edits through it) change what these answers say.
 export function invalidateData(): void {
   cache.clear();
+  cachedBytes = 0;
 }
 
-async function entry(key: string, ttl: number, compute: () => Promise<unknown>, gated: boolean): Promise<Entry> {
+async function entry(key: string, ttl: number, compute: () => Promise<unknown>, gated: boolean): Promise<Entry | null> {
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < hit.ttl) return hit;
+  if (hit) {
+    cache.delete(key);
+    if (Date.now() - hit.at < hit.ttl) {
+      cache.set(key, hit);
+      return hit;
+    }
+    cachedBytes -= hit.size;
+  }
   let job = pending.get(key);
   if (!job) {
+    if (pending.size >= 32) return null;
     job = (gated ? exclusive(compute) : compute())
       .then((data) => {
         const body = JSON.stringify(data);
         const bytes = new TextEncoder().encode(body);
         const small = bytes.length <= MAX_CACHED_BYTES;
         const made: Entry = {
+          size: 0,
           at: Date.now(),
           ttl,
           body,
@@ -78,7 +92,16 @@ async function entry(key: string, ttl: number, compute: () => Promise<unknown>, 
             ? (new Uint8Array(brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } })) as Bytes)
             : null,
         };
-        if (small) cache.set(key, made);
+        if (small) {
+          made.size = body.length * 2 + key.length * 2 + (made.gz?.length ?? 0) + (made.br?.length ?? 0);
+          while (cache.size && (cache.size >= 128 || cachedBytes + made.size > MAX_CACHE_BYTES)) {
+            const oldest = cache.keys().next().value!;
+            cachedBytes -= cache.get(oldest)!.size;
+            cache.delete(oldest);
+          }
+          cache.set(key, made);
+          cachedBytes += made.size;
+        }
         return made;
       })
       .finally(() => pending.delete(key));
@@ -98,6 +121,7 @@ export async function cachedAnswer(
   const started = performance.now();
   const hit = cache.has(key);
   const made = await entry(key, ttl, compute, gated);
+  if (!made) return json({ error: 'Panel data is busy.' }, 503, { 'Retry-After': '1' });
   const timing = `${hit ? 'cache;desc=hit' : `db;desc=miss;dur=${(performance.now() - started).toFixed(1)}`}`;
   const headers: Record<string, string> = {
     ETag: made.etag,
@@ -255,10 +279,14 @@ const int = (v: string | null, fallback: number, min: number, max: number): numb
   return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.trunc(n))) : fallback;
 };
 
-export async function handleData(req: Request, path: string, search: URLSearchParams): Promise<Response | null> {
+export async function handleData(
+  req: Request,
+  path: string,
+  search: URLSearchParams,
+  accountId: number,
+): Promise<Response | null> {
   if (req.method !== 'GET' && req.method !== 'HEAD') return null;
-  if ((path.startsWith('/api/panel/data/') || path === '/api/bot/stats') && !allow(req))
-    return json({ error: 'Too many requests, slow down.' }, 429, { 'Retry-After': '1' });
+  if (!allow(accountId)) return json({ error: 'Too many requests, slow down.' }, 429, { 'Retry-After': '1' });
   if (path === '/api/bot/stats') return cachedAnswer(req, 'stats', TTL_MS, stats);
   if (path === '/api/panel/data/users') return cachedAnswer(req, 'users', TTL_MS, users);
   if (path === '/api/panel/data/growth') {
