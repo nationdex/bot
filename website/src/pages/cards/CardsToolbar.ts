@@ -5,6 +5,7 @@ interface CardsToolbarState {
   query: string;
   selectCategory: (category: CardCategoryId) => void;
   search: (query: string) => void;
+  add: () => void;
 }
 
 const template = document.createElement('template');
@@ -16,6 +17,7 @@ template.innerHTML = `
       <svg class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--admin-muted)]" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"></path><circle cx="11" cy="11" r="8"></circle></svg>
       <input type="text" aria-label="Search cards" placeholder="Search cards..." class="flex w-full border-0 outline-none ring-0 focus:border-0 focus:outline-none focus:ring-0 px-3 py-2 disabled:cursor-not-allowed disabled:opacity-50 h-9 rounded-full bg-[var(--admin-elevated)] pl-9 pr-4 text-xs text-[var(--admin-fg)] focus-visible:ring-0">
     </div>
+    <button data-add type="button" class="h-9 shrink-0 rounded-full bg-[var(--admin-accent)] px-4 text-xs font-medium text-[var(--admin-accent-fg)] hover:opacity-90 cursor-pointer"></button>
   </div>
 </div>`;
 
@@ -34,6 +36,7 @@ export class CardsToolbar extends HTMLElement {
       this.append(template.content.cloneNode(true));
       const input = this.querySelector('input')!;
       input.addEventListener('input', () => this.current?.search(input.value));
+      this.querySelector('[data-add]')!.addEventListener('click', () => this.current?.add());
       const categories = this.querySelector('[data-categories]')!;
       for (const { id, label } of cardCategories) {
         const button = document.createElement('button');
@@ -58,6 +61,7 @@ export class CardsToolbar extends HTMLElement {
     if (!this.current) return;
     const input = this.querySelector('input')!;
     if (input.value !== this.current.query) input.value = this.current.query;
+    this.querySelector('[data-add]')!.textContent = this.current.category === 'specials' ? 'Add special' : 'Add regime';
     for (const [id, button] of this.buttons) {
       const active = this.current.category === id;
       button.setAttribute('aria-pressed', String(active));

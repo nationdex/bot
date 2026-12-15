@@ -2,6 +2,8 @@ import { revealPanelItems } from '@/lib/panel-animations';
 import { CardsToolbar } from './CardsToolbar';
 import { PanelConfirm } from '@/components/feedback/PanelConfirm';
 import {
+  createRegimeCard,
+  createSpecialCard,
   deleteCardBackground,
   fetchCardBackgrounds,
   fetchConfig,
@@ -84,8 +86,54 @@ replaceTemplate.innerHTML = `
   </form>
 </dialog>`;
 
+const fieldClass =
+  'h-9 w-full rounded-lg border-0 bg-[var(--admin-elevated)] px-3 text-xs text-[var(--admin-fg)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--admin-accent)]';
+const createTemplate = document.createElement('template');
+createTemplate.innerHTML = `
+<dialog aria-labelledby="card-create-title" class="w-[calc(100%-2rem)] max-w-md max-h-[90vh] overflow-y-auto rounded-xl border-0 bg-[var(--admin-card)] text-[var(--admin-fg)] p-6 space-y-4 backdrop:bg-black/75 backdrop:backdrop-blur-md">
+  <div class="pb-1"><h3 id="card-create-title" class="text-base font-semibold"></h3><p data-hint class="text-xs text-[var(--admin-muted)]"></p></div>
+  <form class="space-y-3" novalidate>
+    <div class="space-y-1.5"><label for="new-card-name" class="text-xs font-medium">Name (letters, numbers, - and _, up to 40)</label><input id="new-card-name" name="name" required maxlength="40" autocomplete="off" class="${fieldClass}"></div>
+    <div data-special class="space-y-3">
+      <div class="space-y-1.5"><label for="new-card-display" class="text-xs font-medium">Display name (optional)</label><input id="new-card-display" name="display_name" maxlength="80" autocomplete="off" class="${fieldClass}"></div>
+      <div class="grid grid-cols-2 gap-3">
+        <div class="space-y-1.5"><label for="new-card-emoji" class="text-xs font-medium">Emoji (optional)</label><input id="new-card-emoji" name="emoji" maxlength="64" autocomplete="off" class="${fieldClass}"></div>
+        <div class="space-y-1.5"><label for="new-card-rarity" class="text-xs font-medium">Rarity / chance</label><input id="new-card-rarity" name="rarity" type="number" min="0" step="any" value="0" class="${fieldClass}"></div>
+      </div>
+      <div class="space-y-1.5"><label for="new-card-phrase" class="text-xs font-medium">Catch phrase (optional)</label><input id="new-card-phrase" name="catch_phrase" maxlength="200" autocomplete="off" class="${fieldClass}"></div>
+      <div class="space-y-1.5"><label for="new-card-credits" class="text-xs font-medium">Credits (optional)</label><input id="new-card-credits" name="credits" maxlength="120" autocomplete="off" class="${fieldClass}"></div>
+      <div class="space-y-1.5"><label for="new-card-background" class="text-xs font-medium">Background</label><select id="new-card-background" name="card" class="${fieldClass}"><option value="">Upload a new image</option></select></div>
+    </div>
+    <div data-upload class="space-y-1.5">
+      <label for="new-card-file" class="text-xs font-medium">PNG image (1428 x 2000 px, max 10MB)</label>
+      <input id="new-card-file" type="file" accept=".png,image/png" class="sr-only">
+      <button data-choose type="button" class="w-full rounded-2xl bg-[var(--admin-elevated)]/60 hover:bg-[var(--admin-elevated)] p-3 text-center text-xs text-[var(--admin-muted)] cursor-pointer transition-colors"><span data-label>Choose a PNG</span></button>
+    </div>
+    <p data-error role="alert" class="text-xs text-red-400 bg-red-500/10 rounded-xl p-2.5" hidden></p>
+    <div class="flex items-center justify-end gap-2">
+      <button data-cancel type="button" class="h-8 px-3 rounded-md text-xs text-[var(--admin-muted)] hover:text-[var(--admin-fg)]">Cancel</button>
+      <button type="submit" class="h-8 px-3 rounded-lg text-xs bg-[var(--admin-accent)] text-[var(--admin-accent-fg)] hover:opacity-90 cursor-pointer disabled:opacity-50">Create</button>
+    </div>
+  </form>
+</dialog>`;
+
 function clone<T extends HTMLElement>(template: HTMLTemplateElement): T {
   return template.content.firstElementChild!.cloneNode(true) as T;
+}
+
+// Checks a chosen file is a PNG of exactly 1428 x 2000 up to 10MB and returns it as a data URL.
+async function readCardPng(file: File): Promise<string> {
+  if (!/\.png$/i.test(file.name) || file.size > 10 * 1024 * 1024) throw new Error('Choose a PNG up to 10MB.');
+  const bitmap = await createImageBitmap(file);
+  const valid = bitmap.width === 1428 && bitmap.height === 2000;
+  bitmap.close();
+  if (!valid) throw new Error('The PNG must be exactly 1428 x 2000 pixels.');
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
 }
 
 export class CardsPage extends HTMLElement {
@@ -148,6 +196,7 @@ export class CardsPage extends HTMLElement {
         this.searchQuery = query;
         this.renderGrid();
       },
+      add: () => this.openCreate(),
     };
     const grid = this.querySelector('[data-grid]')!;
     const empty = this.querySelector<HTMLElement>('[data-empty]')!;
@@ -323,17 +372,7 @@ export class CardsPage extends HTMLElement {
       update();
       if (!file) return;
       try {
-        if (!/\.png$/i.test(file.name) || file.size > 10 * 1024 * 1024) throw new Error('Choose a PNG up to 10MB.');
-        const bitmap = await createImageBitmap(file);
-        const valid = bitmap.width === 1428 && bitmap.height === 2000;
-        bitmap.close();
-        if (!valid) throw new Error('The PNG must be exactly 1428 x 2000 pixels.');
-        const data = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result));
-          reader.onerror = reject;
-          reader.readAsDataURL(file);
-        });
+        const data = await readCardPng(file);
         if (generation !== this.fileGeneration || !dialog.open) return;
         this.replacement = data;
         preview.querySelector('img')!.src = data;
@@ -364,6 +403,109 @@ export class CardsPage extends HTMLElement {
       }
     });
     this.show(dialog, () => this.replacing);
+  }
+
+  private openCreate() {
+    const view = this.generation;
+    const special = this.category === 'specials';
+    const dialog = clone<HTMLDialogElement>(createTemplate);
+    dialog.querySelector('h3')!.textContent = special ? 'Add Special Card' : 'Add Regime Card';
+    dialog.querySelector('[data-hint]')!.textContent = special
+      ? 'Reuse an existing background or upload a new one.'
+      : 'Creates a new card background for nations to use.';
+    dialog.querySelector<HTMLElement>('[data-special]')!.hidden = !special;
+    const form = dialog.querySelector('form')!;
+    const input = dialog.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const choose = dialog.querySelector<HTMLButtonElement>('[data-choose]')!;
+    const label = dialog.querySelector<HTMLElement>('[data-label]')!;
+    const upload = dialog.querySelector<HTMLElement>('[data-upload]')!;
+    const select = dialog.querySelector<HTMLSelectElement>('select')!;
+    const submit = dialog.querySelector<HTMLButtonElement>('[type="submit"]')!;
+    const cancel = dialog.querySelector<HTMLButtonElement>('[data-cancel]')!;
+    const error = dialog.querySelector<HTMLElement>('[data-error]')!;
+    for (const regime of this.regimes) select.append(new Option(`${regime.name} (${regime.id})`, regime.id));
+    let image: string | undefined;
+    let creating = false;
+    const sync = (message = '') => {
+      error.hidden = !message;
+      error.textContent = message;
+      upload.hidden = special && !!select.value;
+      submit.disabled = creating;
+      for (const control of [choose, input, cancel, select]) control.disabled = creating;
+      for (const control of form.querySelectorAll<HTMLInputElement>('input[name]')) control.disabled = creating;
+    };
+    sync();
+    select.addEventListener('change', () => sync());
+    choose.addEventListener('click', () => input.click());
+    cancel.addEventListener('click', () => dialog.close());
+    let fileGeneration = 0;
+    dialog.addEventListener('close', () => {
+      ++fileGeneration;
+    });
+    input.addEventListener('change', async () => {
+      const generation = ++fileGeneration;
+      const file = input.files?.[0];
+      image = undefined;
+      label.textContent = 'Choose a PNG';
+      if (!file) return;
+      try {
+        const data = await readCardPng(file);
+        if (generation !== fileGeneration || !dialog.open) return;
+        image = data;
+        label.textContent = file.name;
+        sync();
+      } catch (failure) {
+        if (generation === fileGeneration && dialog.open)
+          sync(failure instanceof Error ? failure.message : 'Could not read the PNG.');
+      }
+    });
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (creating) return;
+      const field = (name: string) => (form.elements.namedItem(name) as HTMLInputElement).value.trim();
+      const name = field('name');
+      if (!/^[A-Za-z0-9_-]{1,40}$/.test(name)) return sync('Use letters, numbers, - and _ for the name (up to 40).');
+      const reuse = special && select.value;
+      if (!reuse && !image) return sync('Choose a 1428 x 2000 PNG first.');
+      const base64 = image?.split(',')[1];
+      creating = true;
+      sync();
+      try {
+        const result = special
+          ? await createSpecialCard({
+              name,
+              display_name: field('display_name') || undefined,
+              emoji: field('emoji') || undefined,
+              rarity: Number(field('rarity')) || 0,
+              catch_phrase: field('catch_phrase') || undefined,
+              credits: field('credits') || undefined,
+              ...(reuse ? { card: select.value } : { data: base64 }),
+            })
+          : await createRegimeCard(name, base64!);
+        if (!result.ok) throw new Error(result.error || 'Creation failed');
+        if (view !== this.generation) return;
+        const [regimes, specials] = await Promise.allSettled([fetchCardBackgrounds(), fetchSpecialsCards()]);
+        if (view !== this.generation) return;
+        if (regimes.status === 'fulfilled') {
+          this.regimes = regimes.value;
+          setCache('cards_regimes', this.regimes);
+        }
+        if (specials.status === 'fulfilled') {
+          this.specials = specials.value;
+          setCache('cards_specials', this.specials);
+        }
+        this.version = Date.now();
+        dialog.close();
+        this.renderGrid();
+      } catch (failure) {
+        creating = false;
+        if (dialog.open) sync(failure instanceof Error ? failure.message : 'Creation failed');
+      } finally {
+        creating = false;
+        if (dialog.open) sync(error.textContent ?? '');
+      }
+    });
+    this.show(dialog, () => creating);
   }
 
   private openDelete(card: RegimeCardItem) {

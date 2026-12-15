@@ -461,7 +461,11 @@ export class PanelUsersPage extends HTMLElement {
       setError('');
       sync();
     };
-    form.addEventListener('input', sync);
+    // A checkbox fires `input` before `change`. Re-syncing on that `input` would reset it to the old state before
+    // its own change handler reads it, so permission boxes could never be toggled.
+    form.addEventListener('input', (event) => {
+      if (!(event.target instanceof HTMLInputElement && event.target.type === 'checkbox')) sync();
+    });
     form.addEventListener('change', sync);
     form.addEventListener('submit', async (event) => {
       event.preventDefault();

@@ -797,6 +797,35 @@ export async function replaceCardBackground(name: string, data: string): Promise
   return res || { ok: false, error: 'Network error' };
 }
 
+export async function createRegimeCard(name: string, data: string): Promise<ApiResponse> {
+  const res = await apiFetch<ApiResponse>('/api/bot/cards/add/regime', {
+    method: 'POST',
+    body: JSON.stringify({ name, data }),
+  });
+  return res || { ok: false, error: 'Network error' };
+}
+
+export type NewSpecialCard = {
+  name: string;
+  display_name?: string;
+  emoji?: string;
+  rarity?: number;
+  catch_phrase?: string;
+  credits?: string;
+  /** Existing card background to reuse; leave out when sending an image. */
+  card?: string;
+  /** Base64 PNG for a new background. */
+  data?: string;
+};
+
+export async function createSpecialCard(payload: NewSpecialCard): Promise<ApiResponse> {
+  const res = await apiFetch<ApiResponse>('/api/bot/cards/add/special', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  return res || { ok: false, error: 'Network error' };
+}
+
 export async function deleteCardBackground(name: string): Promise<ApiResponse> {
   const res = await apiFetch<ApiResponse>(`/api/bot/cards/backgrounds/${encodeURIComponent(name)}/delete`, {
     method: 'POST',
