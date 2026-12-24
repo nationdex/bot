@@ -1,3 +1,4 @@
+import { DataBase } from '@nationdex/db/database';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { Compiler, Interpreter, Logger, type ForgeClient } from '@tryforge/forgescript';
@@ -40,11 +41,10 @@ export async function startPanel(client: ForgeClient): Promise<void> {
   }
 
   // The DB extension is ready after login.
-  const botDb = (client as any).db;
-  await botDb.ready;
+  const pg = await DataBase.whenReady();
   // Literal paths so `bun build --compile` bundles the panel server into the binary; only website/dist stays on disk.
   const store = require('../../website/server/db');
-  await store.initPanelDb(botDb.pg);
+  await store.initPanelDb(pg);
 
   const port = parseInt(process.env.PANEL_PORT || '3000', 10);
   const hostname = process.env.PANEL_HOST || '0.0.0.0';

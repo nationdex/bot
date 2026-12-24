@@ -65,7 +65,7 @@ const BOT_READ_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/^\/(?:user|users\/[^/]+\/auction|search_db\/(?:balance|auctionHouse))$/, 'manage_users'],
   [/^\/search_db\/collectible$/, 'manage_nations'],
   [/^\/(?:guilds\/[^/]+|search_db\/spawnConfig)$/, 'manage_servers'],
-  [/^\/(?:cards(?:\/backgrounds)?|search_db\/specials)$/, 'manage_cards'],
+  [/^\/(?:cards(?:\/(?:backgrounds|catalog))?|search_db\/specials)$/, 'manage_cards'],
 ];
 
 const BOT_WRITE_RULES: ReadonlyArray<readonly [RegExp, string]> = [
@@ -112,7 +112,7 @@ async function route(req: Request, clientIp?: string): Promise<Response> {
   // Keep path segments stable between the permission check and upstream URL parsing.
   if (
     /%(?:2f|5c)/i.test(url.pathname) ||
-    /[\\%\x00-\x1f\x7f]/.test(pathname) ||
+    /[\\%\p{Cc}]/u.test(pathname) ||
     pathname.split('/').some((segment) => segment === '.' || segment === '..')
   ) {
     return new Response(null, { status: 400 });
@@ -276,8 +276,10 @@ export function startPanelServer(opts: {
         return json({ error: 'Internal Server Error' }, 500);
       });
       for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.headers.set(name, value);
-      if (new URL(req.url).pathname.startsWith('/api/'))
+      if (new URL(req.url).pathname.startsWith('/api/')) {
+        if (!res.headers.has('Cache-Control')) res.headers.set('Cache-Control', 'no-store');
         res.headers.append('Server-Timing', `app;dur=${(performance.now() - started).toFixed(1)}`);
+      }
       return res;
     },
   });

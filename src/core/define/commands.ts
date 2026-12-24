@@ -1,5 +1,5 @@
 import { BaseCommand, ForgeClient, ForgeExtension } from '@tryforge/forgescript';
-import { commands as commandsConfig } from '../../config/commands';
+import { commands as commandsConfig, type CommandConfig } from '../../config/commands';
 import { GUARDED_EVENTS, withBlacklistGuard } from './blacklistGuard';
 
 export interface CommandsOptions {
@@ -39,34 +39,34 @@ export const commands = new Commands();
 
 export function command(
   pathKey: string,
-  codeOrOptions: string | { code?: string; [key: string]: any }
-): BaseCommand<any> {
+  codeOrOptions: string | { code?: string; [key: string]: unknown }
+): BaseCommand<string> | null {
   const parts = pathKey.split('.');
-  let cfg: any = commandsConfig;
+  let entry: unknown = commandsConfig;
   for (const part of parts) {
-    if (cfg && typeof cfg === 'object' && part in cfg) {
-      cfg = cfg[part];
+    if (entry && typeof entry === 'object' && Object.hasOwn(entry, part)) {
+      entry = Reflect.get(entry, part);
     } else {
-      cfg = undefined;
+      entry = undefined;
       break;
     }
   }
 
-  if (!cfg) {
-    cfg = (commandsConfig as any)[pathKey];
-  }
+  const cfg = (entry ?? Reflect.get(commandsConfig, pathKey)) as CommandConfig | undefined;
 
   if (!cfg) {
     console.warn(`[WARN] [commands] Command configuration for '${pathKey}' not found in commands.ts. Skipping.`);
-    return null as any;
+    return null;
   }
 
   const options = typeof codeOrOptions === 'string' ? { code: codeOrOptions } : codeOrOptions;
 
-  const type = options.type ?? cfg.type;
+  const type = typeof options.type === 'string' ? options.type : cfg.type;
+  if (!type) throw new Error('Missing event type for ' + pathKey);
   return new BaseCommand({
     ...cfg,
     ...options,
+    type,
     code: GUARDED_EVENTS.has(type) ? withBlacklistGuard(options.code ?? '', 'silent') : (options.code ?? ''),
   });
 };

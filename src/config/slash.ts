@@ -23,7 +23,7 @@ export interface SlashOptionConfig {
   min_length?: number;
   max_length?: number;
   channel_types?: ChannelType[];
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 export interface SlashSubcommandConfig {
@@ -33,17 +33,18 @@ export interface SlashSubcommandConfig {
   options?: SlashOptionConfig[];
   integration_types?: ApplicationIntegrationType[];
   contexts?: InteractionContextType[];
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 export interface SlashSubcommandGroupConfig {
   name: string;
   description: string;
   subcommands: Record<string, SlashSubcommandConfig>;
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 export interface SlashCommandConfig {
+  type?: RegistrationType;
   name: string;
   description: string;
   tags?: string[];
@@ -54,7 +55,7 @@ export interface SlashCommandConfig {
   options?: SlashOptionConfig[];
   subcommands?: Record<string, SlashSubcommandConfig>;
   subcommandGroups?: Record<string, SlashSubcommandGroupConfig>;
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 export const slashes = {

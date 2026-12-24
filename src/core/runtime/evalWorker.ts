@@ -14,12 +14,11 @@ interface Reply {
 }
 
 async function runJs(code: string, context: Request['context']): Promise<string> {
-  (globalThis as any).require = require;
-  (globalThis as any).ctx = context;
+  Object.assign(globalThis, { require, ctx: context });
   let output: unknown;
   try {
     output = await (0, eval)(code);
-  } catch (e: any) {
+  } catch (e) {
     if (e instanceof SyntaxError && /await|return/.test(e.message)) {
       output = await (0, eval)(`(async () => {\n${code}\n})()`);
     } else {
@@ -33,7 +32,7 @@ async function runForge(code: string, context: Request['context']): Promise<stri
   const { FunctionManager, Compiler, Interpreter, Context } = require('@tryforge/forgescript');
   FunctionManager.loadNative();
   // functions that need Discord have nothing to talk to here and report an error
-  const client: any = new Proxy({ options: {}, users: { cache: new Map() } }, { get: (t: any, k) => t[k] });
+  const client = { options: {}, users: { cache: new Map() } };
   const user = { id: context.authorId, username: context.username, bot: false };
   const ctx = new Context({
     client,
@@ -56,8 +55,8 @@ async function main(): Promise<void> {
     const req: Request = JSON.parse(raw);
     const output = req.mode === 'js' ? await runJs(req.code, req.context) : await runForge(req.code, req.context);
     reply = { ok: true, output };
-  } catch (e: any) {
-    reply = { ok: false, output: String(e?.message ?? e) };
+  } catch (e) {
+    reply = { ok: false, output: e instanceof Error ? e.message : String(e) };
   }
   process.stdout.write(JSON.stringify(reply));
   process.exit(0);

@@ -50,7 +50,7 @@ export default new NativeFunction({
     let body = '';
     if (operation !== 'list') {
       try {
-        const request = (ctx.runtime.extras as any).request.raw as Request;
+        const request = (ctx.runtime.extras as { request: { raw: Request } }).request.raw;
         body = await readRequestBody(request);
       } catch (error) {
         const status = Number((error as { status?: number })?.status);

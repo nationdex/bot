@@ -164,9 +164,9 @@ export class DashboardState {
     };
 
     const now = new Date();
-    let label0 = '';
-    let label1 = '';
-    let label2 = '';
+    let label0: string;
+    let label1: string;
+    let label2: string;
 
     if (timeRange === 'Month') {
       const d0 = new Date(now.getFullYear(), now.getMonth() - 2, 1);

@@ -60,6 +60,7 @@ function allow(key: number): boolean {
 // Panel writes (and the bot's own edits through it) change what these answers say.
 export function invalidateData(): void {
   cache.clear();
+  pending.clear();
   cachedBytes = 0;
 }
 
@@ -92,7 +93,7 @@ async function entry(key: string, ttl: number, compute: () => Promise<unknown>, 
             ? (new Uint8Array(brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } })) as Bytes)
             : null,
         };
-        if (small) {
+        if (small && pending.get(key) === job) {
           made.size = body.length * 2 + key.length * 2 + (made.gz?.length ?? 0) + (made.br?.length ?? 0);
           while (cache.size && (cache.size >= 128 || cachedBytes + made.size > MAX_CACHE_BYTES)) {
             const oldest = cache.keys().next().value!;
@@ -104,7 +105,9 @@ async function entry(key: string, ttl: number, compute: () => Promise<unknown>, 
         }
         return made;
       })
-      .finally(() => pending.delete(key));
+      .finally(() => {
+        if (pending.get(key) === job) pending.delete(key);
+      });
     pending.set(key, job);
   }
   return job;
@@ -138,7 +141,10 @@ export async function cachedAnswer(
   return new Response(made.body, { headers });
 }
 
-const parse = (text: unknown): Record<string, any> => {
+type StoredRecord = Record<string, unknown> & {
+  collectibles?: Record<string, { name?: string; class?: string; global_caught?: number }>;
+};
+const parse = (text: unknown): StoredRecord => {
   try {
     const v = JSON.parse(String(text));
     return v && typeof v === 'object' ? v : {};
@@ -185,7 +191,9 @@ async function users(): Promise<unknown[]> {
     const privacy = set
       ? String(set.inventory_privacy || set.privacy || 'public')
       : String(val.inventory_privacy || 'public');
-    const gifts = set ? ![false, 'false', 0].includes(set.accept_gifts) : ![false, 'false'].includes(val.accept_gifts);
+    const gifts = set
+      ? ![false, 'false', 0].some((v) => v === set.accept_gifts)
+      : ![false, 'false'].some((v) => v === val.accept_gifts);
     list.push({
       discordId: id,
       username: String(val.username || val.global_name || val.name || ''),

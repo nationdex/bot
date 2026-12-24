@@ -5,10 +5,7 @@ import {
   createRegimeCard,
   createSpecialCard,
   deleteCardBackground,
-  fetchCardBackgrounds,
-  fetchConfig,
-  fetchSpecialsCards,
-  getCache,
+  fetchCardCatalog,
   getCardImageUrl,
   replaceCardBackground,
   setCache,
@@ -23,6 +20,7 @@ const action =
 const template = document.createElement('template');
 template.innerHTML = `
 <div class="w-full space-y-4 sm:space-y-6"><div data-content class="space-y-4 p-5">
+  <div data-failure hidden role="alert" class="text-sm text-red-400"><span></span> <button type="button" class="underline">Retry</button></div>
   <div data-grid class="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4"></div>
   <div data-empty class="py-12 text-center space-y-1.5" hidden><p class="text-sm font-medium text-[var(--admin-fg)]"></p><p class="text-xs text-[var(--admin-muted)]"></p></div>
 </div></div>`;
@@ -139,9 +137,9 @@ async function readCardPng(file: File): Promise<string> {
 export class CardsPage extends HTMLElement {
   searchQuery = '';
   private category: CardCategoryId = 'regimes';
-  private regimes = getCache<RegimeCardItem[]>('cards_regimes') ?? [];
-  private specials = getCache<SpecialCardItem[]>('cards_specials') ?? [];
-  private loading = !this.regimes.length;
+  private regimes: RegimeCardItem[] = [];
+  private specials: SpecialCardItem[] = [];
+  private loading = true;
   private version = Date.now();
   private generation = 0;
   private fileGeneration = 0;
@@ -152,25 +150,34 @@ export class CardsPage extends HTMLElement {
   private confirm = new PanelConfirm();
 
   connectedCallback() {
-    const generation = ++this.generation;
+    ++this.generation;
     this.style.display = 'contents';
     this.replaceChildren(template.content.cloneNode(true), this.confirm);
     this.querySelector('[data-content]')!.prepend(this.toolbar);
+    this.querySelector('[data-failure] button')!.addEventListener('click', () => void this.reload());
+    void this.reload();
+  }
+
+  private async reload(saved = false) {
+    const generation = ++this.generation;
+    const failure = this.querySelector<HTMLElement>('[data-failure]')!;
+    failure.hidden = true;
+    this.loading = true;
     this.renderGrid();
-    void fetchConfig();
-    void Promise.allSettled([fetchCardBackgrounds(), fetchSpecialsCards()]).then(([regimes, specials]) => {
-      if (generation !== this.generation) return;
-      if (regimes.status === 'fulfilled' && Array.isArray(regimes.value)) {
-        this.regimes = regimes.value;
-        setCache('cards_regimes', this.regimes);
-      }
-      if (specials.status === 'fulfilled' && Array.isArray(specials.value)) {
-        this.specials = specials.value;
-        setCache('cards_specials', this.specials);
-      }
-      this.loading = false;
-      this.renderGrid();
-    });
+    const catalog = await fetchCardCatalog();
+    if (generation !== this.generation) return;
+    this.loading = false;
+    if (catalog) {
+      this.regimes = catalog.regimes;
+      this.specials = catalog.specials;
+      setCache('cards_regimes', this.regimes);
+    } else {
+      failure.hidden = false;
+      failure.querySelector('span')!.textContent = saved
+        ? 'Card saved. Could not refresh the list.'
+        : 'Could not load cards.';
+    }
+    this.renderGrid();
   }
 
   disconnectedCallback() {
@@ -198,6 +205,7 @@ export class CardsPage extends HTMLElement {
       },
       add: () => this.openCreate(),
     };
+    this.toolbar.querySelector<HTMLButtonElement>('[data-add]')!.disabled = this.loading;
     const grid = this.querySelector('[data-grid]')!;
     const empty = this.querySelector<HTMLElement>('[data-empty]')!;
     this.hovered = undefined;
@@ -222,7 +230,7 @@ export class CardsPage extends HTMLElement {
     );
     grid.replaceChildren(...filtered.map((card) => this.tile(card, this.category)));
     revealPanelItems(grid.children, 'Y');
-    empty.hidden = !!filtered.length;
+    empty.hidden = !!filtered.length || !this.querySelector<HTMLElement>('[data-failure]')!.hidden;
     empty.children[0].textContent = query
       ? `No cards found matching "${this.searchQuery}"`
       : this.category === 'specials'
@@ -426,11 +434,12 @@ export class CardsPage extends HTMLElement {
     for (const regime of this.regimes) select.append(new Option(`${regime.name} (${regime.id})`, regime.id));
     let image: string | undefined;
     let creating = false;
+    let reading = false;
     const sync = (message = '') => {
       error.hidden = !message;
       error.textContent = message;
       upload.hidden = special && !!select.value;
-      submit.disabled = creating;
+      submit.disabled = creating || (reading && !upload.hidden);
       for (const control of [choose, input, cancel, select]) control.disabled = creating;
       for (const control of form.querySelectorAll<HTMLInputElement>('input[name]')) control.disabled = creating;
     };
@@ -446,22 +455,27 @@ export class CardsPage extends HTMLElement {
       const generation = ++fileGeneration;
       const file = input.files?.[0];
       image = undefined;
-      label.textContent = 'Choose a PNG';
+      reading = !!file;
+      label.textContent = file ? 'Reading PNG…' : 'Choose a PNG';
+      sync();
       if (!file) return;
       try {
         const data = await readCardPng(file);
         if (generation !== fileGeneration || !dialog.open) return;
+        reading = false;
         image = data;
         label.textContent = file.name;
         sync();
       } catch (failure) {
-        if (generation === fileGeneration && dialog.open)
-          sync(failure instanceof Error ? failure.message : 'Could not read the PNG.');
+        if (generation !== fileGeneration || !dialog.open) return;
+        reading = false;
+        label.textContent = 'Choose a PNG';
+        sync(failure instanceof Error ? failure.message : 'Could not read the PNG.');
       }
     });
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
-      if (creating) return;
+      if (creating || !form.reportValidity()) return;
       const field = (name: string) => (form.elements.namedItem(name) as HTMLInputElement).value.trim();
       const name = field('name');
       if (!/^[A-Za-z0-9_-]{1,40}$/.test(name)) return sync('Use letters, numbers, - and _ for the name (up to 40).');
@@ -484,19 +498,10 @@ export class CardsPage extends HTMLElement {
           : await createRegimeCard(name, base64!);
         if (!result.ok) throw new Error(result.error || 'Creation failed');
         if (view !== this.generation) return;
-        const [regimes, specials] = await Promise.allSettled([fetchCardBackgrounds(), fetchSpecialsCards()]);
-        if (view !== this.generation) return;
-        if (regimes.status === 'fulfilled') {
-          this.regimes = regimes.value;
-          setCache('cards_regimes', this.regimes);
-        }
-        if (specials.status === 'fulfilled') {
-          this.specials = specials.value;
-          setCache('cards_specials', this.specials);
-        }
         this.version = Date.now();
+        this.searchQuery = '';
         dialog.close();
-        this.renderGrid();
+        void this.reload(true);
       } catch (failure) {
         creating = false;
         if (dialog.open) sync(failure instanceof Error ? failure.message : 'Creation failed');
@@ -522,9 +527,7 @@ export class CardsPage extends HTMLElement {
         try {
           const result = await deleteCardBackground(card.id);
           if (!result.ok) throw new Error(result.error || 'Could not delete the background.');
-          const remaining = (getCache<RegimeCardItem[]>('cards_regimes') ?? this.regimes).filter(
-            (item) => item.id !== card.id,
-          );
+          const remaining = this.regimes.filter((item) => item.id !== card.id);
           setCache('cards_regimes', remaining);
           if (view !== this.generation) return;
           this.regimes = remaining;

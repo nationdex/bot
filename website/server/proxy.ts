@@ -1,3 +1,4 @@
+import { cardCatalog } from './cards';
 import path from 'node:path';
 import { cachedAnswer, invalidateData } from './data';
 import { json, readBoundedText } from './util';
@@ -93,7 +94,12 @@ async function read(url: string, search: string): Promise<unknown> {
   const query = new URLSearchParams(search);
   const id = query.get('id') ?? '';
   if (url === '/config') return JSON.parse(await run('$getGlobalVar[config]'));
-  if (url === '/cards' || url === '/cards/backgrounds') return JSON.parse(await run('$cardList'));
+  if (url === '/cards/catalog' || url === '/cards' || url === '/search_db/specials') {
+    const catalog = cardCatalog(JSON.parse(await run('$cardList')), JSON.parse(await run('$getGlobalVar[specials]')));
+    if (url === '/cards/catalog') return catalog;
+    return url === '/cards' ? catalog.regimes : catalog.specials;
+  }
+  if (url === '/cards/backgrounds') return JSON.parse(await run('$cardList'));
   if (url === '/collectibles/data') {
     const data = JSON.parse(await run('$getGlobalVar[collectiblesData]'));
     if (!id) return data;

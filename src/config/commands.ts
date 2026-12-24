@@ -8,9 +8,9 @@ export interface CommandConfig {
   type?: string;
   unprefixed?: boolean;
   hide?: boolean;
-  allowedInteractionTypes?: string[];
+  allowedInteractionTypes?: import('@tryforge/forgescript').CommandInteractionTypes[];
   tags?: string[];
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 export const commands = {

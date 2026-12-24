@@ -34,7 +34,7 @@ function generateImportBlock(name: string, files: string[], isModule: boolean) {
   let result = `export const get_${name} = () => [\n`;
   for (const file of files) {
     const posixFile = file.split(path.sep).join('/');
-    let reqPath = posixFile;
+    let reqPath: string;
     if (isModule) {
       reqPath = posixFile.replace('node_modules/', '');
     } else {

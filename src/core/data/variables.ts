@@ -1,102 +1,43 @@
+import { DataBase } from '@nationdex/db/database';
+import { DB } from '@nationdex/db';
 import { ForgeClient, ForgeExtension } from '@tryforge/forgescript';
 import { variables as defaults } from '../../config/variables';
 
 export interface VariablesOptions {
-  db?: any;
-  defaults?: Record<string, any>;
+  db?: DB;
+  defaults?: Record<string, unknown>;
 }
 
-let client: ForgeClient | null = null;
-let currentDb: any = null;
-
-export async function syncVariables(clientInstance?: any): Promise<void> {
+export async function syncVariables(): Promise<boolean> {
   try {
-    const DataBase = clientInstance?.db ?? client?.db ?? require('@nationdex/db/dist/util').DataBase;
-    if (!DataBase || !DataBase.pg) {
-      console.warn('Database is not ready yet, skipping variable synchronization.');
-      return;
-    }
+    await DataBase.whenReady();
+    const values: Record<string, unknown> = defaults;
     for (const name of Object.keys(defaults)) {
-      const data = await DataBase.get({ name, type: 'custom' }).then((x: any) => x?.value);
-      if (data !== null && data !== undefined) {
-        const val =
-          typeof data === 'string'
-            ? (() => {
-                try {
-                  return JSON.parse(data);
-                } catch {
-                  return data;
-                }
-              })()
-            : data;
-
-        if (typeof val === 'object' && val !== null && !Array.isArray(val)) {
-          (defaults as any)[name] = {
-            ...(defaults as any)[name],
-            ...val,
-          };
-        } else {
-          (defaults as any)[name] = val;
+      const data = (await DataBase.get({ name, type: 'custom' }))?.value;
+      if (data == null) continue;
+      let value: unknown = data;
+      if (typeof data === 'string') {
+        try {
+          value = JSON.parse(data);
+        } catch {
+          // Plain text variables do not need JSON decoding.
         }
       }
+      const previous = values[name];
+      values[name] = value && typeof value === 'object' && !Array.isArray(value)
+        ? { ...(previous && typeof previous === 'object' ? previous : {}), ...value }
+        : value;
     }
+    return true;
   } catch (err) {
     console.error('Failed to synchronize variables from database:', err);
+    return false;
   }
 }
 
-export async function initVariables(options: VariablesOptions = {}, instance: ForgeClient): Promise<void> {
-  client = instance;
-  const targetDb = options.db ?? currentDb ?? (client as any)?.db;
-
-  if (targetDb && typeof targetDb.variables === 'function') {
-    targetDb.variables(options.defaults ?? defaults);
-  }
-
-  if (targetDb?.emitter) {
-    await new Promise<void>((resolve, reject) => {
-      if (targetDb.pg || (client as any)?.db?.pg) {
-        return resolve();
-      }
-
-      const timeoutMs = 15_000;
-      let timer: NodeJS.Timeout | null = null;
-
-      const cleanup = () => {
-        if (timer) clearTimeout(timer);
-        targetDb.emitter.off('connect', onConnect);
-        targetDb.emitter.off('error', onError);
-      };
-
-      const onConnect = () => {
-        cleanup();
-        resolve();
-      };
-
-      const onError = (err: any) => {
-        cleanup();
-        reject(
-          err instanceof Error
-            ? err
-            : new Error(`Database connection failed: ${err}`)
-        );
-      };
-
-      timer = setTimeout(() => {
-        cleanup();
-        reject(
-          new Error(
-            `Database connection timed out after ${timeoutMs / 1000}s. Check your storage directory (${targetDb?.options?.folder || './database'}).`
-          )
-        );
-      }, timeoutMs);
-
-      targetDb.emitter.once('connect', onConnect);
-      targetDb.emitter.once('error', onError);
-    });
-  }
-
-  await syncVariables(client);
+export async function initVariables(options: VariablesOptions = {}, _instance: ForgeClient): Promise<void> {
+  (options.db ?? DB).variables(options.defaults ?? defaults);
+  if (!(await syncVariables())) throw new Error('Database variables are unavailable.');
 }
 
 export class Variables extends ForgeExtension {
@@ -110,15 +51,12 @@ export class Variables extends ForgeExtension {
     this.options = options;
   }
 
-  public async init(client: ForgeClient, db?: any): Promise<void> {
-    if (db) {
-      currentDb = db;
-    }
+  public async init(client: ForgeClient, db?: DB): Promise<void> {
     await initVariables({ ...this.options, db: db ?? this.options.db }, client);
   }
 
-  public async sync(clientInstance?: any): Promise<void> {
-    await syncVariables(clientInstance ?? client);
+  public async sync(): Promise<void> {
+    await syncVariables();
   }
 }
 

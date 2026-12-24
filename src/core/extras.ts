@@ -173,7 +173,7 @@ async function install(entry: CatalogueEntry): Promise<InstalledExtra> {
       // Re-enabling the same pin is safe only when its complete contents still match the fetched commit.
       await inspectDirectory(dir, maxTreeBytes);
       await checkedManifest(dir, entry.id);
-      if (await directoryDigest(dir) !== await directoryDigest(selected)) throw new Error('Existing extra contents differ from the approved commit');
+      if (await directoryDigest(dir) !== await directoryDigest(selected)) throw new Error('Existing extra contents differ from the approved commit', { cause: error });
     }
     return { ...entry, entrypoint: manifest.entrypoint, enabled: true };
   } finally { await rm(stage, { recursive: true, force: true }); }

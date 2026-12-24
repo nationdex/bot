@@ -12,6 +12,8 @@ export interface ConfirmModalProps {
   onClose: () => void;
 }
 
+let nextConfirmationId = 0;
+
 export class PanelConfirm extends HTMLElement {
   private dialog = document.createElement('dialog');
   private state?: ConfirmModalProps;
@@ -24,7 +26,7 @@ export class PanelConfirm extends HTMLElement {
 
   constructor() {
     super();
-    const id = crypto.randomUUID();
+    const id = 'panel-confirm-' + ++nextConfirmationId;
     this.headingText.id = 'confirm-title-' + id;
     this.description.id = 'confirm-description-' + id;
     this.dialog.setAttribute('aria-labelledby', this.headingText.id);

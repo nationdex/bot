@@ -408,7 +408,9 @@ export default new ForgeFunction({
       if (rawImage) {
         const v = validatePng(rawImage);
         if (v.error) return err(400, v.error);
-        writePng(path.join(kw('cardsDir'), cardName + '.png'), v.buf);
+        const target = path.join(kw('cardsDir'), cardName + '.png');
+        if (fs.existsSync(target)) return err(400, 'That background already exists. Select it from Background to reuse it.');
+        writePng(target, v.buf);
       } else {
         if (!fs.existsSync(path.join(kw('cardsDir'), cardName + '.png'))) {
           return err(400, 'Send an image (data or image) for the special card background, or specify an existing card.');
@@ -418,6 +420,7 @@ export default new ForgeFunction({
       const entry = {
         name: dispName,
         card: cardName,
+        uploaded_background: !!rawImage,
         emoji: body.emoji ? String(body.emoji).trim() : '',
         rarity: typeof body.rarity === 'number' ? body.rarity : (typeof body.chance === 'number' ? body.chance : 0),
         catch_phrase: body.catch_phrase ? String(body.catch_phrase).trim() : '',

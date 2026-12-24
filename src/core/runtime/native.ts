@@ -80,11 +80,8 @@ let pgliteDataPath: string | undefined;
 
 try {
   // Relative require ensures Bun compiler bundles these assets into /$bunfs/root/
-  // @ts-ignore
   pgliteWasmPath = require('../../../node_modules/@electric-sql/pglite/dist/pglite.wasm');
-  // @ts-ignore
   initdbWasmPath = require('../../../node_modules/@electric-sql/pglite/dist/initdb.wasm');
-  // @ts-ignore
   pgliteDataPath = require('../../../node_modules/@electric-sql/pglite/dist/pglite.data');
 } catch {
   try {
@@ -101,7 +98,7 @@ let pgliteWasmModule: WebAssembly.Module | undefined;
 let initdbWasmModule: WebAssembly.Module | undefined;
 let fsBundle: Blob | undefined;
 
-function getPgliteAssets() {
+export function getPgliteAssets() {
   if (!pgliteWasmModule && pgliteWasmPath && initdbWasmPath && pgliteDataPath) {
     try {
       if (fs.existsSync(pgliteWasmPath)) {
@@ -123,95 +120,6 @@ function getPgliteAssets() {
   return { pgliteWasmModule, initdbWasmModule, fsBundle };
 }
 
-try {
-  const { PGlite } = require('@electric-sql/pglite');
-  const { DataBase } = require('@nationdex/db/database');
-
-  DataBase.prototype.connect = async function () {
-    const folder = this.options?.memory ? undefined : (process.env.DATABASE_FOLDER ?? this.options?.folder ?? 'database');
-
-    // Clean up stale postmaster.pid lock if previous run crashed or was terminated
-    if (folder && typeof folder === 'string') {
-      const pidPath = path.join(folder, 'postmaster.pid');
-      if (fs.existsSync(pidPath)) {
-        try {
-          const pidStr = fs.readFileSync(pidPath, 'utf8').trim().split('\n')[0];
-          const pid = parseInt(pidStr, 10);
-          let isRunning = false;
-          if (!isNaN(pid) && pid > 0) {
-            try {
-              process.kill(pid, 0);
-              isRunning = true;
-            } catch {
-              isRunning = false;
-            }
-          }
-          if (!isRunning) {
-            fs.unlinkSync(pidPath);
-            console.log('[db] Cleaned up stale postmaster.pid lock file.');
-          }
-        } catch {
-          // ignore error removing pid file
-        }
-      }
-    }
-
-    const assets = getPgliteAssets();
-    const pgliteOpts: any = {};
-    if (assets.pgliteWasmModule) pgliteOpts.pgliteWasmModule = assets.pgliteWasmModule;
-    if (assets.initdbWasmModule) pgliteOpts.initdbWasmModule = assets.initdbWasmModule;
-    if (assets.fsBundle) pgliteOpts.fsBundle = assets.fsBundle;
-
-    DataBase.pg = new PGlite(folder, pgliteOpts);
-    await DataBase.pg.waitReady;
-    await DataBase.pg.exec(`
-      CREATE TABLE IF NOT EXISTS record (
-        identifier TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        id TEXT,
-        type TEXT NOT NULL,
-        value TEXT NOT NULL,
-        guild_id TEXT
-      );
-      CREATE TABLE IF NOT EXISTS cooldown (
-        identifier TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        id TEXT,
-        started_at TEXT NOT NULL,
-        duration BIGINT NOT NULL
-      );
-      -- mirrors the @nationdex/db suggestion schema, since this patch replaces its connect()
-      CREATE TABLE IF NOT EXISTS suggestion (
-        id SERIAL PRIMARY KEY,
-        type TEXT NOT NULL,
-        submitter_id TEXT NOT NULL,
-        status TEXT NOT NULL DEFAULT 'pending',
-        fields JSONB NOT NULL,
-        image_url TEXT,
-        alt_image_url TEXT,
-        message_id TEXT,
-        channel_id TEXT,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-      );
-      CREATE TABLE IF NOT EXISTS suggestion_vote (
-        suggestion_id INTEGER NOT NULL REFERENCES suggestion(id) ON DELETE CASCADE,
-        user_id TEXT NOT NULL,
-        PRIMARY KEY (suggestion_id, user_id)
-      );
-    `);
-    // an earlier suggestion system used a different type name for nations and capitalised classes
-    await DataBase.pg.exec(`
-      UPDATE suggestion SET type = 'nation' WHERE type NOT IN ('nation', 'feature');
-      UPDATE suggestion SET fields = jsonb_set(fields, '{class}', to_jsonb(lower(fields->>'class')))
-        WHERE type = 'nation' AND fields ? 'class' AND fields->>'class' <> lower(fields->>'class');
-    `);
-    DataBase.emitter.emit('connect');
-  };
-} catch {
-  // If @nationdex/db is not present or cannot be patched, fail silently
-}
-
 // 4. ForgeCanvas / @napi-rs/canvas roundRect radius normalization
 // When ForgeScript parses optional rest args without values, radius is passed as [].
 // @napi-rs/canvas 1.0.13+ strictly validates 1 to 4 radii and throws RangeError if [] is passed.
@@ -221,7 +129,7 @@ try {
   const ctxProto = dummyCtx ? Object.getPrototypeOf(dummyCtx) : null;
   if (ctxProto && typeof ctxProto.roundRect === 'function') {
     const origRoundRect = ctxProto.roundRect;
-    ctxProto.roundRect = function (x: number, y: number, w: number, h: number, radii?: any) {
+    ctxProto.roundRect = function (x: number, y: number, w: number, h: number, radii?: unknown) {
       if (!radii || (Array.isArray(radii) && radii.length === 0)) {
         return origRoundRect.call(this, x, y, w, h, 0);
       }
@@ -237,14 +145,14 @@ try {
   if (CanvasBuilder?.prototype) {
     const origDrawImage = CanvasBuilder.prototype.drawImage;
     CanvasBuilder.prototype.drawImage = function (
-      manager: any,
-      image: any,
+      manager: unknown,
+      image: unknown,
       x: number,
       y: number,
       width?: number,
       height?: number,
-      radius?: any,
-      ...rest: any[]
+      radius?: unknown,
+      ...rest: unknown[]
     ) {
       if (Array.isArray(radius) && radius.length === 0) {
         radius = 0;
@@ -254,12 +162,12 @@ try {
 
     const origRect = CanvasBuilder.prototype.rect;
     CanvasBuilder.prototype.rect = function (
-      type: any,
+      type: unknown,
       x: number,
       y: number,
       width?: number,
       height?: number,
-      radius?: any
+      radius?: unknown
     ) {
       if (Array.isArray(radius) && radius.length === 0) {
         radius = 0;

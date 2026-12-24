@@ -1,7 +1,10 @@
 // Panel storage lives in the bot's own PGlite (single writer, same Bun process). No second database.
 type Pg = {
-  query: (sql: string, params?: unknown[]) => Promise<{ rows: any[]; affectedRows?: number }>;
-  transaction: <T>(fn: (tx: Pg) => Promise<T>) => Promise<T>;
+  query: <T = Record<string, unknown>>(
+    sql: string,
+    params?: unknown[],
+  ) => Promise<{ rows: T[]; affectedRows?: number }>;
+  transaction: <T>(fn: (tx: Pick<Pg, 'query'>) => Promise<T>) => Promise<T>;
 };
 
 let db: Pg;
@@ -169,7 +172,7 @@ export async function backfillCatchIndex(): Promise<void> {
 }
 
 export async function getMeta(key: string): Promise<string | null> {
-  const res = await db.query('SELECT value FROM panel_meta WHERE key = $1', [key]);
+  const res = await db.query<{ value: string }>('SELECT value FROM panel_meta WHERE key = $1', [key]);
   return res.rows[0]?.value ?? null;
 }
 
@@ -264,7 +267,7 @@ const USER_COLS = `u.id, u.username, u.display_name, u.role, u.group_id, u.permi
            g.name AS group_name, g.color AS group_color`;
 
 export async function getPanelUsers(): Promise<PanelUserWithGroup[]> {
-  const res = await db.query(`
+  const res = await db.query<UserRow>(`
     SELECT ${USER_COLS}
     FROM panel_users u
     LEFT JOIN panel_groups g ON u.group_id = g.id
@@ -274,7 +277,7 @@ export async function getPanelUsers(): Promise<PanelUserWithGroup[]> {
 }
 
 export async function getPanelUserById(id: number): Promise<PanelUserWithGroup | null> {
-  const res = await db.query(
+  const res = await db.query<UserRow>(
     `
     SELECT ${USER_COLS}
     FROM panel_users u
@@ -289,7 +292,7 @@ export async function getPanelUserById(id: number): Promise<PanelUserWithGroup |
 export async function getPanelUserByUsername(
   username: string,
 ): Promise<(DbPanelUser & { group_name?: string; group_color?: string }) | null> {
-  const res = await db.query(
+  const res = await db.query<DbPanelUser & { group_name?: string; group_color?: string }>(
     `
     SELECT u.*, g.name AS group_name, g.color AS group_color
     FROM panel_users u
@@ -384,7 +387,7 @@ export async function setOwner(newOwnerId: number): Promise<void> {
 }
 
 export async function getGroups(): Promise<GroupWithCount[]> {
-  const res = await db.query(`
+  const res = await db.query<DbGroup & { member_count: number }>(`
     SELECT g.*, COUNT(u.id) AS member_count
     FROM panel_groups g
     LEFT JOIN panel_users u ON u.group_id = g.id
@@ -470,7 +473,7 @@ export async function deleteSession(token: string): Promise<void> {
 }
 
 export async function getSessionUser(token: string): Promise<PanelUserWithGroup | null> {
-  const res = await db.query(
+  const res = await db.query<UserRow & { expires_at: number; group_permissions: string | null }>(
     `
     SELECT s.expires_at, ${USER_COLS}, g.permissions AS group_permissions
     FROM panel_sessions s
@@ -504,7 +507,7 @@ export async function setPasswordHashForAdmin(hash: string): Promise<void> {
     await updatePanelUser(adminUser.id, { passwordHash: hash });
     return;
   }
-  const first = (await db.query('SELECT id FROM panel_users ORDER BY id ASC LIMIT 1')).rows[0];
+  const first = (await db.query<{ id: number }>('SELECT id FROM panel_users ORDER BY id ASC LIMIT 1')).rows[0];
   if (first) {
     await updatePanelUser(first.id, { passwordHash: hash });
   } else {
@@ -569,7 +572,7 @@ export async function playerCurrencyBalance(player: string, currency: string, re
     throw new Error('Expected a player ID and a non-negative whole reward.');
   }
   return db.transaction(async (tx) => {
-    const config = await tx.query("SELECT value FROM panel_meta WHERE key = 'currencies' FOR SHARE");
+    const config = await tx.query<{ value: string }>("SELECT value FROM panel_meta WHERE key = 'currencies' FOR SHARE");
     const currencies = JSON.parse(config.rows[0]?.value ?? '{"currencies":[]}').currencies as Array<{ id: string }>;
     if (!currencies.some(({ id }) => id === currency)) throw new Error('Unknown currency.');
     const params = [player, currency];

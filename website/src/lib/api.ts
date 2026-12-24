@@ -46,10 +46,15 @@ export function setCache<T>(key: string, data: T): void {
 }
 
 async function apiFetch<T>(endpoint: string, options?: RequestInit, retries = 3, timeoutMs = 8000): Promise<T | null> {
+  const write = options?.method === 'POST';
+  if (write) {
+    retries = 0;
+    timeoutMs = Math.max(timeoutMs, 30000);
+  }
   for (let attempt = 0; attempt <= retries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
       const res = await fetch(endpoint, {
         headers: {
           Accept: 'application/json',
@@ -58,8 +63,11 @@ async function apiFetch<T>(endpoint: string, options?: RequestInit, retries = 3,
         signal: controller.signal,
         ...options,
       });
-      clearTimeout(timer);
       if (!res.ok) {
+        if (write) {
+          const body = await res.json().catch(() => null);
+          return { ok: false, error: body?.error || `Request failed (HTTP ${res.status})` } as T;
+        }
         if (attempt < retries && (res.status >= 500 || res.status === 429)) {
           await new Promise((r) => setTimeout(r, 400 * Math.pow(2, attempt)));
           continue;
@@ -73,6 +81,8 @@ async function apiFetch<T>(endpoint: string, options?: RequestInit, retries = 3,
         continue;
       }
       return null;
+    } finally {
+      clearTimeout(timer);
     }
   }
   return null;
@@ -116,7 +126,7 @@ function parseUserEntry(defaultId: string, item: Record<string, unknown>): UserE
       (Array.isArray(collectiblesData.collectibleIds) ? collectiblesData.collectibleIds.length : 0),
   );
 
-  let unique = 0;
+  let unique: number;
   if (Array.isArray(collectiblesData.unique)) {
     unique = collectiblesData.unique.length;
   } else if (Array.isArray(item.unique)) {
@@ -687,9 +697,10 @@ export async function fetchNationDetail(id: string): Promise<NationDetailData | 
   const nationObj = (obj.data ??
     obj.value ??
     obj.collectible ??
-    (Array.isArray(obj)
-      ? (obj as any[]).find((x) => String(x?.id).toLowerCase() === id.toLowerCase()) || obj[0]
-      : obj)) as Record<string, unknown>;
+    (Array.isArray(obj) ? obj.find((x) => String(x?.id).toLowerCase() === id.toLowerCase()) || obj[0] : obj)) as Record<
+    string,
+    unknown
+  >;
   if (!nationObj) return getCache<NationDetailData>(cacheKey);
 
   const rawCatch = nationObj.catch_names ?? nationObj.catching_names;
@@ -886,7 +897,9 @@ async function fetchUserAuction(userId: string): Promise<UserAuctionStats | null
       if (match) {
         try {
           res = JSON.parse(match[0]);
-        } catch {}
+        } catch {
+          return null;
+        }
       }
     }
   }
@@ -1344,24 +1357,9 @@ export type SpecialCardItem = {
   description: string;
 };
 
-export async function fetchCardBackgrounds(): Promise<RegimeCardItem[]> {
-  const res = await apiFetch<RegimeCardItem[] | { ok?: boolean; results?: RegimeCardItem[] }>('/api/bot/cards');
-  if (Array.isArray(res)) return res;
-  if (res && typeof res === 'object' && Array.isArray((res as { results?: RegimeCardItem[] }).results)) {
-    return (res as { results: RegimeCardItem[] }).results;
-  }
-  const fallbackRes = await apiFetch<RegimeCardItem[]>('/api/bot/cards/backgrounds');
-  if (Array.isArray(fallbackRes)) return fallbackRes;
-  return [];
-}
+export type CardCatalog = { regimes: RegimeCardItem[]; specials: SpecialCardItem[] };
 
-export async function fetchSpecialsCards(): Promise<SpecialCardItem[]> {
-  const res = await apiFetch<SpecialCardItem[] | { ok?: boolean; results?: SpecialCardItem[] }>(
-    '/api/bot/search_db/specials',
-  );
-  if (Array.isArray(res)) return res;
-  if (res && typeof res === 'object' && Array.isArray((res as { results?: SpecialCardItem[] }).results)) {
-    return (res as { results: SpecialCardItem[] }).results;
-  }
-  return [];
+export async function fetchCardCatalog(): Promise<CardCatalog | null> {
+  const data = await apiFetch<CardCatalog>('/api/bot/cards/catalog');
+  return Array.isArray(data?.regimes) && Array.isArray(data?.specials) ? data : null;
 }

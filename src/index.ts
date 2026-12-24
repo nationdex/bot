@@ -1,4 +1,5 @@
-import './core/runtime/native';
+import { getPgliteAssets } from './core/runtime/native';
+import { DataBase } from '@nationdex/db/database';
 
 import { get_forgescriptNative, get_forgescriptEvents, get_canvasFunctions, get_botFunctions, get_botCommands, get_botSlash } from './bundle-imports';
 require('@tryforge/forgescript/dist/functions/recursiveReaddirSync').default = () => [];
@@ -8,7 +9,6 @@ import { API, apiFunctions } from '@nationdex/api';
 import { extrasAllowedOrigins, loadExtras } from './core/extras';
 import { DB } from '@nationdex/db';
 import { functions as dbFunctions } from '@nationdex/db/functions';
-import { events as dbEvents } from '@nationdex/db/events';
 import { ForgeClient, FunctionManager, EventManager } from '@tryforge/forgescript';
 import {
   variables,
@@ -31,11 +31,12 @@ const api = new API(apiOptions);
 
 const db = new DB({
   folder: process.env.DATABASE_FOLDER || './database',
+  assets: getPgliteAssets(),
 });
 
 const canvas = new ForgeCanvas();
 
-const getReq = (arr: any[]) => arr.map(a => a.default ?? a).filter(Boolean);
+const getReq = <T>(arr: T[]) => arr.map(a => (a as { default?: T }).default ?? a).filter(Boolean);
 
 // Register native and extension functions before initializing client
 FunctionManager.addMany(getReq(get_forgescriptNative()));
@@ -72,24 +73,13 @@ dex.options.events = [
 ];
 dex.events.load('native', dex.options.events);
 
-// Register DB events
-EventManager.Loaded['DBEvents'] = {};
-for (const req of getReq(dbEvents)) {
-  EventManager.Loaded['DBEvents'][req.name] = req;
-}
-if (db.options?.events?.length) {
-  dex.events.load('DBEvents', db.options.events);
-}
-
 const flushAndExit = async () => {
   try {
-    const pg = (dex as any)?.db?.pg;
-    if (typeof pg?.close === 'function') {
-      await pg.close();
-      console.log('database connection closed');
-    }
-  } catch {
-    // ignore
+    await DataBase.close();
+    console.log('database connection closed');
+  } catch (error) {
+    console.error('Database shutdown failed:', error);
+    process.exit(1);
   }
   process.exit(0);
 };
@@ -113,6 +103,7 @@ async function main() {
     throw new Error('Discord bot token is missing or not configured. Please set a valid TOKEN in your .env file.');
   }
 
+  await DataBase.whenReady();
   await variables.init(dex, db);
   await collectibles.init(dex);
 

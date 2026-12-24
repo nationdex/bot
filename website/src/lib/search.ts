@@ -418,7 +418,7 @@ function levenshtein(a: string, b: string): number {
   for (let i = 1; i <= a.length; i++) {
     let prev = i;
     for (let j = 1; j <= b.length; j++) {
-      let val = prev;
+      let val: number;
       if (a[i - 1] === b[j - 1]) {
         val = row[j - 1];
       } else {
@@ -606,7 +606,7 @@ export function searchAdmin(
     }
   }
 
-  const cards = getCache<RegimeCardItem[]>('cards_regimes_cache') ?? [];
+  const cards = getCache<RegimeCardItem[]>('cards_regimes') ?? [];
   for (const card of cards) {
     const title = card.name || card.id || 'Regime Card';
     const subtitle = `Card Regime | ${card.file || 'Asset'}`;

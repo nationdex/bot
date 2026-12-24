@@ -10,12 +10,13 @@ Project Nationdex 2026 is a Discord collectible bot built with Bun, TypeScript, 
 
 ### Requirements
 
-- Bun 1.4.3 or newer
-  Use Bun 1.4.4 or newer to run the repository formatter.
+- Bun 1.5.0 or newer
 - A Discord application and bot token
 - A home server ID for staff commands and access controls
 
-The database is embedded PGlite, managed by `@nationdex/db`. You do not need a separate PostgreSQL server or Docker.
+The database is embedded PGlite, managed by `@nationdex/db`. New installations use PostgreSQL 19. You do not need a separate PostgreSQL server or Docker.
+
+For an existing PostgreSQL 18 installation, arrange a verified backup and a clean shutdown before changing versions. Stop any restart supervisor. In the [DB repository](https://github.com/nationdex/db), run `bun install --frozen-lockfile` then `bun run upgrade:19 /absolute/path/database /absolute/path/database.pg19`. The tool requires lsof on Linux. It copies the offline database in batches and leaves the source intact. Set `DATABASE_FOLDER` to the absolute new directory in the bot environment and run `bun run validate:collectibles` while offline before starting one bot instance. If checkpoint validation fails, preserve the source and recover a known-good backup before retrying. Never remove database lock files manually.
 
 ### Install and start
 
