@@ -27,48 +27,31 @@ export default new ForgeFunction({
   $let[page;$if[$and[$isNumber[$env[page]];$env[page]>0];$env[page];1]]
   $let[curName;$jsonVar[keywords;currency.plural]]
   $jsonLoad[house;$default[$getGlobalVar[auctionHouse];{}]]
-  $jsonLoad[pg;$js[
-    (() => {
-      const h = ctx.getEnvironmentKey('house')
-      const viewer = String(ctx.getKeyword('viewer'))
-      const filter = String(ctx.getKeyword('filter'))
-      const size = ${auctionConfig.pageSize}
-      const now = Date.now()
-      const num = (n) => Number(n).toLocaleString('en-US')
-      const rel = (ms) => {
-        const s = Math.max(0, Math.floor(ms / 1000))
-        const d = Math.floor(s / 86400)
-        const hr = Math.floor((s % 86400) / 3600)
-        const m = Math.floor((s % 3600) / 60)
-        return d ? d + 'd ' + hr + 'h' : hr ? hr + 'h ' + m + 'm' : Math.max(1, m) + 'm'
-      }
-      let list = h && typeof h === 'object' && h.auctions && typeof h.auctions === 'object' ? Object.values(h.auctions) : new Array()
-      list = list.filter((a) => a && Number(a.ends) > now)
-      const all = list.length
-      if (filter === 'mine') list = list.filter((a) => String(a.seller) === viewer)
-      if (filter === 'bidding') list = list.filter((a) => String(a.bidder || '') === viewer)
-      list.sort((x, y) => Number(x.ends) - Number(y.ends))
-      const pages = Math.max(1, Math.ceil(list.length / size))
-      const page = Math.min(Math.max(1, Number(ctx.getKeyword('page')) || 1), pages)
-      const items = list.slice((page - 1) * size, page * size).map((a) => {
-        const bids = Number(a.bids) || 0
-        return {
-          id: String(a.id),
-          colID: String(a.colID),
-          nation: String(a.nation),
-          price: num(a.bidder ? a.bid : a.start),
-          bidsText: bids === 0 ? 'no bids' : bids === 1 ? '1 bid' : bids + ' bids',
-          endsSec: Math.floor(Number(a.ends) / 1000),
-          rel: rel(Number(a.ends) - now),
-        }
-      })
-      return JSON.stringify({ total: list.length, all: all, pages: pages, page: page, items: items })
-    })()
-  ]]
-  $let[page;$env[pg;page]]
-  $let[pages;$env[pg;pages]]
-  $let[total;$env[pg;total]]
-  $jsonLoad[items;$env[pg;items]]
+  $jsonLoad[listings;$default[$env[house;auctions];{}]]
+  $jsonLoad[ids;$jsonKeys[listings]]
+  $let[now;$getTimestamp]
+  $arrayFilter[ids;id;$env[listings;$env[id];ends]>$get[now];active]
+  $jsonLoad[eligible;{}]
+  $arrayForEach[active;id;
+    $if[$or[$get[filter]==all;$and[$get[filter]==mine;$env[listings;$env[id];seller]==$get[viewer]];$and[$get[filter]==bidding;$env[listings;$env[id];bidder]==$get[viewer]]];
+      $!jsonSet[eligible;$env[id];$env[listings;$env[id]]]
+    ]
+  ]
+  $jsonLoad[ordered;$rankedIDs[$env[eligible];ends;asc]]
+  $let[total;$arrayLength[ordered]]
+  $let[pages;$max[1;$ceil[$divide[$get[total];${auctionConfig.pageSize}]]]]
+  $let[page;$min[$get[page];$get[pages]]]
+  $let[end;$multi[$get[page];${auctionConfig.pageSize}]]
+  $arraySlice[ordered;visible;$sub[$get[end];${auctionConfig.pageSize}];$get[end]]
+  $arrayMap[visible;id;
+    $jsonLoad[it;$env[eligible;$env[id]]]
+    $let[bids;$default[$env[it;bids];0]]
+    $!jsonSet[it;price;$separateNumber[$if[$env[it;bidder]!=;$env[it;bid];$env[it;start]];,]]
+    $!jsonSet[it;bidsText;$if[$get[bids]==0;no bids;$get[bids] bid$if[$get[bids]!=1;s]]]
+    $!jsonSet[it;endsSec;$floor[$divide[$env[it;ends];1000]]]
+    $!jsonSet[it;rel;$shortParse[$sub[$env[it;ends];$get[now]];1]]
+    $return[$env[it]]
+  ;items]
   $let[staff;$hasCap[$get[viewer];auction.moderate]]
 
   $arrayMap[items;it;
@@ -82,7 +65,7 @@ export default new ForgeFunction({
     $addTextDisplay[## Auction House$if[$get[filter]==mine; · My listings]$if[$get[filter]==bidding; · My bids]]
     $addSeparator
     $addTextDisplay[$if[$get[total]==0;- $get[empty];$get[body]]]
-    $addTextDisplay[-# $get[total] active · $env[pg;all] in the house · page $get[page] of $get[pages]]
+    $addTextDisplay[-# $get[total] active · $arrayLength[active] in the house · page $get[page] of $get[pages]]
     $addSeparator
     $addActionRow
     $addStringSelectMenu[auction-filter-$get[navId]-1;Filter auctions]

@@ -54,7 +54,8 @@ export default new ForgeFunction({
 
   $ifx[
     $if[$isValidClass[$get[class]];
-      $jsonLoad[clids;$classCatchIDs[$jsonStringify[userCollectibles];$jsonStringify[catalog];$get[class]]]
+      $jsonLoad[summary;$classCatchSummary[$jsonStringify[userCollectibles];$jsonStringify[catalog];$get[class]]]
+      $jsonLoad[clids;$env[summary;ids]]
       $let[pages;$ceil[$divide[$max[$arrayLength[clids];1];$get[maxperpage]]]]
       $let[page;$min[$max[$get[page];1];$get[pages]]]
       $let[stInd;$multi[$get[maxperpage];$sub[$get[page];1]]]

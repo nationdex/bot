@@ -11,12 +11,15 @@ Project Nationdex 2026 is a Discord collectible bot built with Bun, TypeScript, 
 ### Requirements
 
 - Bun 1.5.0 or newer
+- On Linux, `flock` (util-linux) and `lsof` with the `-Q` option
 - A Discord application and bot token
 - A home server ID for staff commands and access controls
 
 The database is embedded PGlite, managed by `@nationdex/db`. New installations use PostgreSQL 19. You do not need a separate PostgreSQL server or Docker.
 
 For an existing PostgreSQL 18 installation, arrange a verified backup and a clean shutdown before changing versions. Stop any restart supervisor. In the [DB repository](https://github.com/nationdex/db), run `bun install --frozen-lockfile` then `bun run upgrade:19 /absolute/path/database /absolute/path/database.pg19`. The tool requires lsof on Linux. It copies the offline database in batches and leaves the source intact. Set `DATABASE_FOLDER` to the absolute new directory in the bot environment and run `bun run validate:collectibles` while offline before starting one bot instance. If checkpoint validation fails, preserve the source and recover a known-good backup before retrying. Never remove database lock files manually.
+
+The bot and offline validator take the same Linux directory lock. Run them with visibility into the same processes and filesystem. If a stopped bot leaves its PostgreSQL 19 virtual PID file behind, startup checks for other users and lets PGlite perform crash recovery. Unknown lock files stop startup. Keep a verified backup before attempting manual recovery.
 
 ### Install and start
 
@@ -147,9 +150,12 @@ Only the actual Discord application owner can use these commands. They need no A
 bun run bundle:prep
 bun run lint
 bun run typecheck
+bun run format:check
+bun run format:forge:check
+bun test
 ```
 
-Run `bun run bundle:prep` after adding, renaming, or removing a function, event, command, slash command, or API route so the bot's registration bundle stays current.
+Run `bun run bundle:prep` after adding, renaming, or removing a bot function, command, or slash command. The API loads its route files directly at startup.
 
 ## Contributors
 

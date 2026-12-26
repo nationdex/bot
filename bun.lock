@@ -101,7 +101,7 @@
 
     "@tryforge/forge.canvas": ["@tryforge/forge.canvas@github:tryforge/ForgeCanvas#05944a0", { "dependencies": { "@gifsx/gifsx": "^1.0.15", "@napi-rs/canvas": "^1.0.9" }, "peerDependencies": { "@tryforge/forgescript": "^2" } }, "tryforge-ForgeCanvas-05944a0", "sha512-DnPhICCKuyepzUwuA3pdEnvXBiesUAgSkKhZE42cJ7EBtPYAQNejtzCipKC6A+Im/P3gjxY5wSimpC4F+S3mBA=="],
 
-    "@tryforge/forgescript": ["@tryforge/forgescript@github:tryforge/ForgeScript#0e2e61d", { "dependencies": { "chalk": "^6.0.1", "discord.js": "^14.28.1", "ms-utility": "^3.3.0", "tiny-typed-emitter": "^2.1.0", "undici": "^7.30.5" } }, "tryforge-ForgeScript-0e2e61d", "sha512-TnMveiyRx0bc4e6miB6dqEzTgSvxWb2jUyU0shVnhlZ0RqEuMT/LFAq6qloDtmG3rKA3PXRLqYY8uiucPl1bnw=="],
+    "@tryforge/forgescript": ["@tryforge/forgescript@github:tryforge/ForgeScript#e120500", { "dependencies": { "chalk": "^6.0.1", "discord.js": "^14.29.0", "ms-utility": "^3.3.0", "tiny-typed-emitter": "^2.1.0", "undici": "^7.30.5" } }, "tryforge-ForgeScript-e120500", "sha512-Pjd5PqihFxqBxgCo2PFuP2I7kRJjnaWtu5zVcgiXYzWWz5lPs4rZbbq08ovbwo+LPd+U2Or6ta/ckFPwycP7Eg=="],
 
     "@types/bun": ["@types/bun@1.5.0", "", { "dependencies": { "bun-types": "1.5.0" } }, "sha512-0M9ZFP/obsQnRCvch2JAtu4i4NOCs3Joij6C/vIeAnAql2Af90NZbgrFIOY/5KCZPQ0ModYyEfF6iCD95zsawQ=="],
 

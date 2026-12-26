@@ -1,3 +1,4 @@
+import type { EventRules, Schedule } from '../../../src/core/specialEvents';
 import type { RarityClass } from './bot';
 
 export type BotStats = {
@@ -512,27 +513,35 @@ function mapInstances(
   });
 }
 
-export type InstancesPage = { total: number; items: NationInstanceEntry[] };
+export type InstancesPage = { specials: string[]; total: number; items: NationInstanceEntry[] };
 
 // One page of catches, filtered and sorted by the panel server (newest first), instead of every catch in the database.
 export async function fetchInstancesPage(opts: {
   query: string;
   rarity: string;
+  special: string;
   page: number;
   pageSize: number;
 }): Promise<InstancesPage | null> {
   const params = new URLSearchParams({
     q: opts.query,
     class: opts.rarity,
+    special: opts.special,
     limit: String(opts.pageSize),
     offset: String((opts.page - 1) * opts.pageSize),
   });
   const [raw, collectibles] = await Promise.all([
-    apiFetch<{ total: number; results: Array<Record<string, unknown>> }>(`/api/panel/data/instances?${params}`),
+    apiFetch<{ specials: string[]; total: number; results: Array<Record<string, unknown>> }>(
+      `/api/panel/data/instances?${params}`,
+    ),
     Promise.resolve(getCache<CollectibleEntry[]>('collectibles_all')).then((hit) => hit ?? fetchCollectibles()),
   ]);
   if (!raw || !Array.isArray(raw.results)) return null;
-  return { total: Number(raw.total) || 0, items: mapInstances(raw.results, collectibles) };
+  return {
+    total: Number(raw.total) || 0,
+    specials: raw.specials ?? [],
+    items: mapInstances(raw.results, collectibles),
+  };
 }
 
 // Catch counts for three consecutive buckets [t0,t1) [t1,t2) [t2,t3), counted by the server.
@@ -816,24 +825,27 @@ export async function createRegimeCard(name: string, data: string): Promise<ApiR
   return res || { ok: false, error: 'Network error' };
 }
 
-export type NewSpecialCard = {
-  name: string;
-  display_name?: string;
-  emoji?: string;
-  rarity?: number;
-  catch_phrase?: string;
-  credits?: string;
-  /** Existing card background to reuse; leave out when sending an image. */
-  card?: string;
-  /** Base64 PNG for a new background. */
-  data?: string;
-};
+export type NewSpecialCard = EventRules &
+  Schedule & {
+    name: string;
+    display_name?: string;
+    emoji?: string;
+    catch_phrase?: string;
+    credits?: string;
+    /** Existing card background to reuse; leave out when sending an image. */
+    card?: string;
+    /** Base64 PNG for a new background. */
+    data?: string;
+  };
 
-export async function createSpecialCard(payload: NewSpecialCard): Promise<ApiResponse> {
-  const res = await apiFetch<ApiResponse>('/api/bot/cards/add/special', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
+export async function saveSpecialCard(payload: NewSpecialCard, editing: boolean): Promise<ApiResponse> {
+  const res = await apiFetch<ApiResponse>(
+    editing ? `/api/bot/cards/${encodeURIComponent(payload.name)}/edit` : '/api/bot/cards/add/special',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  );
   return res || { ok: false, error: 'Network error' };
 }
 
@@ -1349,13 +1361,17 @@ export type RegimeCardItem = {
   nationsCount: number;
 };
 
-export type SpecialCardItem = {
-  id: string;
-  name: string;
-  card: string;
-  url?: string;
-  description: string;
-};
+export type SpecialCardItem = EventRules &
+  Schedule & {
+    emoji: string;
+    credits: string;
+    catch_phrase: string;
+    id: string;
+    name: string;
+    card: string;
+    url?: string;
+    description: string;
+  };
 
 export type CardCatalog = { regimes: RegimeCardItem[]; specials: SpecialCardItem[] };
 

@@ -11,9 +11,10 @@ export default command('catch', `
   
   $onlyIf[$and[$or[$arrayIncludes[names;$get[msg]];$arrayIncludes[trNames;$get[msg]]];$spawnConfig[caught_by]==]]
   
+  $let[spawnMessage;$spawnConfig[message]]
   $let[caughtin;$sub[$getMessage[$channelID;$messageID;timestamp];$spawnConfig[timestamp]]]
   $let[spawnLock;$mutex[acquire;spawn:$guildID]]
-  $if[$spawnConfig[caught_by]!=;
+  $if[$or[$spawnConfig[caught_by]!=;$spawnConfig[message]!=$get[spawnMessage];$spawnConfig[collectible]!=$get[ctbl]];
     $!mutex[release;spawn:$guildID;$get[spawnLock]]
     $stop
   ]
@@ -23,21 +24,23 @@ export default command('catch', `
   $setGuildVar[spawnConfig;$env[config]]
   $!mutex[release;spawn:$guildID;$get[spawnLock]]
   
+  $jsonLoad[event;$specialEvent[roll;$getGlobalVar[specials];$env[config;special];$get[ctbl]]]
   $addUserCollectible[$authorID;$get[ctbl];{
     "id": "$get[ctbl]",
     "author": "$authorID",
-    "attack": "$spawnConfig[attack]",
-    "health": "$spawnConfig[health]",
-    "attack_type": "$if[$spawnConfig[attack]>=$collectibleInfo[$get[ctbl];attack];buffed;nerfed]",
-    "health_type": "$if[$spawnConfig[health]>=$collectibleInfo[$get[ctbl];health];buffed;nerfed]",
-    "special": "$spawnConfig[special]",
-    "card": "$default[$getSpecial[$spawnConfig[special];card];$collectibleInfo[$get[ctbl];regime]].png",
+    "attack": "$env[config;attack]",
+    "health": "$env[config;health]",
+    "attack_type": "$if[$env[config;attack]>=$collectibleInfo[$get[ctbl];attack];buffed;nerfed]",
+    "health_type": "$if[$env[config;health]>=$collectibleInfo[$get[ctbl];health];buffed;nerfed]",
+    "special": "$env[event;id]",
+    "card": "$default[$env[event;card];$collectibleInfo[$get[ctbl];regime]].png",
     "timestamp": "$getMessage[$channelID;$messageID;timestamp]",
     "caught_in": "$get[caughtin]"
   }]
   
   $reply
-Congratulations <@$authorID>! You caught a $collectibleInfo[$get[ctbl];class] $appEmoji[$collectibleInfo[$get[ctbl];emoji_id]] **$collectibleInfo[$get[ctbl];name]**!
-\`$spawnConfig[attack_bonus]%\` / \`$spawnConfig[health_bonus]%\`
+Congratulations <@$authorID>! You caught a $collectibleInfo[$get[ctbl];class] $appEmoji[$collectibleInfo[$get[ctbl];emoji_id]] **$collectibleInfo[$get[ctbl];name]**!$if[$env[event;announcement]!=;
+$env[event;announcement]]
+\`$env[config;attack_bonus]%\` / \`$env[config;health_bonus]%\`
 -# Caught in $shortParse[$get[caughtin];-1]
 `);

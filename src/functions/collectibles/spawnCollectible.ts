@@ -47,6 +47,7 @@ export default new ForgeFunction({
   $jsonLoad[ids;$collectibleIDs[;$env[class]]]
 
   $onlyIf[$channelExists[$get[ch]]]
+  $onlyIf[$isSendable[$get[ch]]]
   $onlyIf[$channelHasPerms[$get[ch];$botID;ViewChannel;SendMessages;EmbedLinks;AttachFiles]]
   $onlyIf[$arrayLength[ids]>0]
 

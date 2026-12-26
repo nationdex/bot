@@ -1,5 +1,7 @@
+import { initHistory } from './history';
 // Panel storage lives in the bot's own PGlite (single writer, same Bun process). No second database.
 type Pg = {
+  dumpDataDir?: (compression: 'gzip', checkpoint: boolean) => Promise<Blob>;
   query: <T = Record<string, unknown>>(
     sql: string,
     params?: unknown[],
@@ -93,6 +95,7 @@ export { db };
 async function initCatchIndex(): Promise<void> {
   const present = await db.query("SELECT to_regclass('record') AS t");
   if (!present.rows[0]?.t) return;
+  await initHistory();
   await db.query(`
     CREATE TABLE IF NOT EXISTS panel_catch (
       identifier TEXT PRIMARY KEY,
@@ -103,6 +106,11 @@ async function initCatchIndex(): Promise<void> {
       hp TEXT,
       ts BIGINT
     )`);
+  // NULL marks a row that predates the special index. Ordinary catches use an empty string.
+  await db.query(
+    'ALTER TABLE panel_catch ADD COLUMN IF NOT EXISTS special TEXT, ADD COLUMN IF NOT EXISTS locked BOOLEAN DEFAULT FALSE',
+  );
+  await db.query('CREATE INDEX IF NOT EXISTS panel_catch_special_idx ON panel_catch (special)');
   await db.query('CREATE INDEX IF NOT EXISTS panel_catch_ts_idx ON panel_catch (ts DESC NULLS LAST, id)');
   await db.query('CREATE INDEX IF NOT EXISTS panel_catch_nation_idx ON panel_catch (nation)');
   await db.query(`
@@ -117,11 +125,11 @@ async function initCatchIndex(): Promise<void> {
         IF pg_input_is_valid(NEW.value, 'jsonb') THEN j := NEW.value::jsonb; END IF;
         raw := j->>'timestamp';
         IF raw ~ '^[0-9]+(\\.[0-9]+)?$' THEN n := raw::numeric; END IF;
-        INSERT INTO panel_catch (identifier, id, nation, author, atk, hp, ts)
-        VALUES (NEW.identifier, NEW.id, j->>'id', j->>'author', j->>'attack', j->>'health',
+        INSERT INTO panel_catch (identifier, id, nation, author, atk, hp, special, locked, ts)
+        VALUES (NEW.identifier, NEW.id, j->>'id', j->>'author', j->>'attack', j->>'health', COALESCE(j->>'special',''), COALESCE(j->>'locked','')='true',
                 CASE WHEN n > 100000000000 THEN n::bigint WHEN n > 100000000 THEN (n * 1000)::bigint END)
         ON CONFLICT (identifier) DO UPDATE SET id = EXCLUDED.id, nation = EXCLUDED.nation, author = EXCLUDED.author,
-          atk = EXCLUDED.atk, hp = EXCLUDED.hp, ts = EXCLUDED.ts;
+          atk = EXCLUDED.atk, hp = EXCLUDED.hp, locked = COALESCE(j->>'locked','')='true',special = EXCLUDED.special, ts = EXCLUDED.ts;
       EXCEPTION WHEN OTHERS THEN
         NULL;
       END;
@@ -143,24 +151,24 @@ export async function backfillCatchIndex(): Promise<void> {
   const present = await db.query("SELECT to_regclass('panel_catch') AS t");
   if (!present.rows[0]?.t) return;
   const [have, want] = await Promise.all([
-    db.query('SELECT COUNT(*) AS n FROM panel_catch'),
+    db.query('SELECT COUNT(special) AS n FROM panel_catch'),
     db.query("SELECT COUNT(*) AS n FROM record WHERE name = 'collectible' AND type = 'old'"),
   ]);
   if (Number(have.rows[0].n) === Number(want.rows[0].n)) return;
   const ids = (
     await db.query(
-      "SELECT identifier FROM record r WHERE name = 'collectible' AND type = 'old' AND NOT EXISTS (SELECT 1 FROM panel_catch p WHERE p.identifier = r.identifier)",
+      "SELECT identifier FROM record r WHERE name = 'collectible' AND type = 'old' AND NOT EXISTS (SELECT 1 FROM panel_catch p WHERE p.identifier = r.identifier AND p.special IS NOT NULL)",
     )
   ).rows.map((r) => r.identifier as string);
   for (let i = 0; i < ids.length; i += 1000) {
     await db.query(
-      `INSERT INTO panel_catch (identifier, id, nation, author, atk, hp, ts)
-       SELECT identifier, id, j->>'id', j->>'author', j->>'attack', j->>'health',
+      `INSERT INTO panel_catch (identifier, id, nation, author, atk, hp, special, ts)
+       SELECT identifier, id, j->>'id', j->>'author', j->>'attack', j->>'health', COALESCE(j->>'special',''),
               CASE WHEN n > 100000000000 THEN n::bigint WHEN n > 100000000 THEN (n * 1000)::bigint END
        FROM (SELECT identifier, id, j, CASE WHEN j->>'timestamp' ~ '^[0-9]+(\\.[0-9]+)?$' THEN (j->>'timestamp')::numeric END AS n
              FROM (SELECT identifier, id, CASE WHEN pg_input_is_valid(value, 'jsonb') THEN value::jsonb END AS j
                    FROM record WHERE identifier = ANY($1)) a) b
-       ON CONFLICT (identifier) DO NOTHING`,
+       ON CONFLICT (identifier) DO UPDATE SET special = EXCLUDED.special WHERE panel_catch.special IS NULL`,
       [ids.slice(i, i + 1000)],
     );
     await new Promise((resolve) => setTimeout(resolve, 5)); // let the bot's own work run between batches

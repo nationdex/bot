@@ -37,6 +37,8 @@ const availablePermissions: Array<{ key: string; label: string; description: str
     label: 'Manage Servers',
     description: 'Manage guild spawn configs and active server settings',
   },
+  { key: 'moderate_bot', label: 'Moderation', description: 'Blacklist users and servers, including leaving servers' },
+  { key: 'manage_economy', label: 'Economy', description: 'Transfer balances, settle and cancel auctions' },
   { key: 'manage_cards', label: 'Manage Cards', description: 'Upload and configure regime and special card art' },
   {
     key: 'manage_bot_settings',

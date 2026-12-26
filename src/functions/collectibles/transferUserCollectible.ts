@@ -35,6 +35,11 @@ export default new ForgeFunction({
   $jsonLoad[data;$getUserVar[userCollectibles;$get[author]]]
   $jsonLoad[userCollectibles;$env[data;collectibleIDs]]
   $jsonLoad[uniques;$env[data;unique]]
+  $if[$or[$collectible[$get[id];locked]==true;$get[author]!=$authorID;$arrayIndexOf[userCollectibles;$get[id]]!=-1!=true;$getSpecial[$collectible[$get[id];special];bound]==true];
+    $!mutex[release;inv:$get[first];$get[lockOne]]
+    $if[$get[second]!=$get[first];$!mutex[release;inv:$get[second];$get[lockTwo]]]
+    $return[false]
+  ]
   $!jsonDelete[userCollectibles;$arrayIndexOf[userCollectibles;$get[id]]]
   $!jsonSet[data;collectibleIDs;$env[userCollectibles]]
   $arrayMap[userCollectibles;nat;$return[$collectible[$env[nat];id]];nids]
@@ -50,7 +55,7 @@ export default new ForgeFunction({
   $jsonLoad[userCollectibles;$env[data;collectibleIDs]]
   $jsonLoad[uniques;$env[data;unique]]
   $!jsonSet[data;collectibleIDs;$arrayLength[userCollectibles];"$get[id]"]
-  $if[$arrayIncludes[uniques;$get[colID]]==false;
+  $if[$arrayIndexOf[uniques;$get[colID]]==-1;
     $!jsonSet[data;unique;$arrayLength[uniques];$get[colID]]
   ]
   $!jsonSet[data;total;$sum[$env[data;total];1]]
@@ -63,5 +68,6 @@ export default new ForgeFunction({
   $setVar[collectible;$get[id];$env[data]]
   $!mutex[release;inv:$get[first];$get[lockOne]]
   $if[$get[second]!=$get[first];$!mutex[release;inv:$get[second];$get[lockTwo]]]
+  $return[true]
   `,
 });

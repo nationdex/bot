@@ -6,8 +6,9 @@ const route: RouteDefinition = {
   code: `
   $let[id;$getParameter[0]]
   $jsonLoad[cards;$cardList]
-  $arrayMap[cards;card;$return[$env[card;id]];ids]
-  $if[$and[$get[id]!=;$arrayIncludes[ids;$get[id]]];
+  $arrayCreate[ids]
+  $arrayForEach[cards;card;$!arrayPush[ids;$env[card;id]]]
+  $if[$and[$get[id]!=;$arrayIndexOf[ids;$get[id]]!=-1];
 
     $sendFile[$jsonVar[config;paths.cards]/$get[id].png]
   ;

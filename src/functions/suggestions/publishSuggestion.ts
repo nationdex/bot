@@ -15,6 +15,7 @@ export default new ForgeFunction({
   $let[id;$env[id]]
   $let[channel;$getGlobalVar[suggestionsChannel;none]]
   $if[$and[$get[channel]!=none;$get[channel]!=;$channelExists[$get[channel]]];
+    $if[$isSendable[$get[channel]]==false;$return[]]
     $try[
       $let[msg;$sendMessage[$get[channel];
         $disableAllMentions

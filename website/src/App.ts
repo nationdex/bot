@@ -7,6 +7,8 @@ import { admin } from '@/lib/admin-classes';
 import { checkSession, isCookieless, logout, type PanelUser } from '@/lib/auth';
 import { fetchCollectibles } from '@/lib/api';
 
+import { tools } from '../adminSections';
+import { ManagementPage } from './pages/Management';
 const sections = [
   ['dashboard', 'Dashboard', 'view_dashboard'],
   ['users', 'Users', 'manage_users'],
@@ -17,6 +19,7 @@ const sections = [
   ['bot_settings', 'Settings', 'manage_bot_settings'],
   ['panel_users', 'Users', 'manage_panel_users'],
   ['settings', 'Panel Settings', 'manage_bot_settings'],
+  ...tools,
 ] as const;
 
 export class PanelApp extends HTMLElement {
@@ -107,6 +110,7 @@ export class PanelApp extends HTMLElement {
   };
 
   private allowed(id: string) {
+    if (id === 'operations') return this.user?.role === 'owner';
     const entry = sections.find((item) => item[0] === id);
     return (
       !!entry &&
@@ -124,6 +128,14 @@ export class PanelApp extends HTMLElement {
     const sidebar = this.querySelector<HTMLElement>('[data-sidebar-desktop]')!;
     sidebar.style.width = '256px';
     sidebar.nextElementSibling?.nextElementSibling?.setAttribute('style', '--sidebar-width:256px');
+    const last = sidebar.querySelector<HTMLAnchorElement>('nav a')!.parentElement!;
+    for (const [, title] of tools) {
+      const link = last.cloneNode(true) as HTMLElement;
+      link.querySelector('.absolute')?.remove();
+      link.querySelector('.truncate')!.textContent = title;
+      link.querySelector('svg')?.parentElement?.remove();
+      sidebar.querySelector('nav:last-of-type')!.append(link);
+    }
     const links = sidebar.querySelectorAll<HTMLAnchorElement>('nav a');
     links.forEach((link, index) => {
       const [id] = sections[index];
@@ -242,6 +254,12 @@ export class PanelApp extends HTMLElement {
       content.replaceChildren(screen);
       if (transitions) content.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' });
     };
+    if (tools.some(([key]) => key === section)) {
+      const page = new ManagementPage();
+      page.section = section;
+      mount(page);
+      return;
+    }
     if (section === 'guilds') {
       const guilds = new GuildsPage();
       mount(guilds);

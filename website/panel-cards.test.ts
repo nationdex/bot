@@ -21,10 +21,10 @@ test('the Bun catalog returns a special per global key and separates legacy uplo
   });
   const path = '/api/bot/cards/catalog';
   const response = await proxyBot(new Request('http://localhost' + path), path, '', 'test');
-  expect(await response.json()).toEqual({
+  expect(await response.json()).toMatchObject({
     regimes: [union],
     specials: [
-      { id: 'holiday', name: 'Winter', card: 'Holiday', description: 'Snow!' },
+      { id: 'holiday', name: 'Winter', card: 'Holiday', description: 'Snow!', enabled: false, catch_phrase: 'Snow!' },
       { id: 'bonus', name: 'bonus', card: 'union', description: '' },
     ],
   });

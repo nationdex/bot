@@ -21,7 +21,7 @@ export default command('spawn', `
 
   $setTimeout[
     $jsonLoad[config;$getGuildVar[spawnConfig;$get[guildID]]]
-    $if[$spawnConfig[message;$get[guildID]]==$get[message];
+    $if[$and[$env[config;status]==enabled;$spawnConfig[message;$get[guildID]]==$get[message]];
       $!jsonSet[config;weight;0]
       $setGuildVar[spawnConfig;$env[config];$get[guildID]]
       $spawnCollectible[$get[ch]]

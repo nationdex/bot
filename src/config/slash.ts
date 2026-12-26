@@ -235,8 +235,8 @@ export const slashes = {
       },
       progress: {
         name: 'progress',
-        description: `View your ${variables.keywords.collectible.singular} collection progress`,
-        tags: ['completion', 'progress', 'dex'],
+        description: `Browse owned and missing ${variables.keywords.collectible.plural} and check collection completion by class`,
+        tags: ['list', 'completion', 'progress', 'inventory'],
         options: [
           {
             type: ApplicationCommandOptionType.User,

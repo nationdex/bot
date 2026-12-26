@@ -1,3 +1,4 @@
+import { acquireDatabase } from '../databaseAccess';
 import { DataBase } from '@nationdex/db/database';
 import { EventEmitter } from 'node:events';
 import fs from 'fs';
@@ -348,17 +349,18 @@ export const collectibles = new Collectibles();
 export async function runCliValidation(): Promise<ValidationReport> {
   const folder = process.env.DATABASE_FOLDER || './database';
   if (!fs.existsSync(path.join(folder, 'PG_VERSION'))) throw new Error('No database found for validation.');
-  if (process.platform === 'linux') {
-    const probe = Bun.spawnSync(['lsof', '-t', '+D', folder], { stdout: 'pipe', stderr: 'pipe' });
-    if (probe.exitCode !== 1 || probe.stdout.length) throw new Error('Validation requires an offline database.');
-  }
-  const db = new DataBase(new EventEmitter(), { folder });
-  await db.init();
+  const release = await acquireDatabase(folder);
   try {
-    if (!(await syncVariables())) throw new Error('Could not load variables for validation.');
-    return await initCollectibles();
+    const db = new DataBase(new EventEmitter(), { folder });
+    await db.init();
+    try {
+      if (!(await syncVariables())) throw new Error('Could not load variables for validation.');
+      return await initCollectibles();
+    } finally {
+      await DataBase.close();
+    }
   } finally {
-    await DataBase.close();
+    release();
   }
 }
 

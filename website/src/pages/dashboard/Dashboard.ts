@@ -7,7 +7,7 @@ import { iconSvg } from '@/components/icon-svg';
 import { loadAnimationPrefs } from '@/lib/animation-prefs';
 import { admin } from '@/lib/admin-classes';
 import { DashboardState, type DashboardFilter } from './DashboardState';
-import { bot, formatRarity } from '@/lib/bot';
+import { bot, collectibleLabel, formatRarity } from '@/lib/bot';
 
 const filterOptions: DashboardFilter[] = ['All', 'Users', 'Nations', 'Servers'];
 
@@ -25,7 +25,7 @@ const getUnitLabel = (count: number, filter: DashboardFilter) => {
   if (filter === 'Servers') {
     return count === 1 ? 'Server' : 'Servers';
   }
-  return count === 1 ? bot.collectible.singular : bot.collectible.plural;
+  return collectibleLabel(count);
 };
 
 const nationsRanking = `

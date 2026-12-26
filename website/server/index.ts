@@ -1,3 +1,5 @@
+import { management } from './management';
+import { audit } from './history';
 import path from 'node:path';
 import { authUser, handleAuth, hasPermission } from './auth';
 import { ensureCatchIndex, handleData } from './data';
@@ -126,12 +128,16 @@ async function route(req: Request, clientIp?: string): Promise<Response> {
   if (pathname.startsWith('/api/panel/') || pathname.startsWith('/api/bot/')) {
     const me = await authUser(req);
     if (!me) return json({ error: 'Unauthorized' }, 401);
+    if (pathname.startsWith('/api/panel/tools/'))
+      return management(req, pathname.slice('/api/panel/tools/'.length), me);
     if (pathname.startsWith('/api/bot/')) {
       const rules = read ? BOT_READ_RULES : req.method === 'POST' ? BOT_WRITE_RULES : [];
       const permission = rules.find(([pattern]) => pattern.test(pathname.slice('/api/bot'.length)))?.[1];
       if (!permission || !hasPermission(me, permission)) return json({ error: 'Forbidden' }, 403);
       const data = await handleData(req, pathname, url.searchParams, me.id);
-      return data ?? proxyBot(req, pathname, url.search, `panel:${me.id}`);
+      const response = data ?? (await proxyBot(req, pathname, url.search, `panel:${me.id}`));
+      if (!read) await audit(me.id, req.method, pathname, String(response.status));
+      return response;
     }
     if (pathname.startsWith('/api/panel/data/')) {
       const permission =
@@ -146,7 +152,9 @@ async function route(req: Request, clientIp?: string): Promise<Response> {
     }
     if (pathname === '/api/panel/currencies') {
       if (me.role !== 'owner') return json({ error: 'Only the panel owner can manage currencies.' }, 403);
-      return handleCurrencies(req);
+      const response = await handleCurrencies(req);
+      if (!read) await audit(me.id, req.method, pathname, String(response.status));
+      return response;
     }
     if (pathname === '/api/panel/extras/settings') {
       if (me.role !== 'owner') return json({ error: 'Only the panel owner can manage remote extras.' }, 403);
@@ -249,9 +257,12 @@ async function route(req: Request, clientIp?: string): Promise<Response> {
         );
       const settings = { enabled: body.enabled, allowedOrigins: body.allowedOrigins, catalogue: body.catalogue };
       await setMeta(key, JSON.stringify(settings));
+      await audit(me.id, req.method, pathname, 'Updated extras settings');
       return json({ ok: true, settings }, 200, { 'Cache-Control': 'no-store' });
     }
-    return handlePanel(req, pathname, me);
+    const response = await handlePanel(req, pathname, me);
+    if (!read) await audit(me.id, req.method, pathname, String(response.status));
+    return response;
   }
   return json({ status: 404, error: 'Not found' }, 404);
 }

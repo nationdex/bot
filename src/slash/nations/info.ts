@@ -7,7 +7,7 @@ export default SlashCommand('collectibles.info', `
   $let[prev;$env[collectibles;$sub[$get[ind];1]]]
   $let[next;$env[collectibles;$sum[$get[ind];1]]]
   
-  $onlyIf[$arrayIncludes[collectibles;$get[id]];
+  $onlyIf[$arrayIndexOf[collectibles;$get[id]]!=-1;
     $err[invalid_collectible;true]
   ]
   $onlyIf[$arrayLength[collectibles]>0;

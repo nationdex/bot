@@ -4,6 +4,7 @@ import { cachedAnswer, invalidateData } from './data';
 import { json, readBoundedText } from './util';
 
 export type BotRunner = (code: string) => Promise<string>;
+export const runBot: BotRunner = (code) => run(code);
 let run: BotRunner = async () => {
   throw new Error('Bot connection unavailable');
 };

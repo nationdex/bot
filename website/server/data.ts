@@ -234,7 +234,7 @@ async function growth(t: number[]): Promise<unknown> {
 const like = (q: string): string => `%${q.replace(/[\\%_]/g, '\\$&')}%`;
 
 // One page of catches (newest first) with the same search and class filters the page had client-side.
-async function instances(q: string, rarity: string, limit: number, offset: number): Promise<unknown> {
+async function instances(q: string, rarity: string, special: string, limit: number, offset: number): Promise<unknown> {
   await ensureCatchIndex();
   const cat = await catalog();
   const needle = q.toLowerCase();
@@ -269,6 +269,9 @@ async function instances(q: string, rarity: string, limit: number, offset: numbe
     where.push(`(p.id ILIKE ${p} OR p.author ILIKE ${p}${stats} OR p.nation = ANY(${add(nationIds)}::text[]))`);
   }
   if (classIds) where.push(`p.nation = ANY(${add(classIds)}::text[])`);
+  if (special === '*') where.push("p.special <> ''");
+  else if (special === ':ordinary') where.push("p.special = ''");
+  else if (special) where.push(`p.special = ${add(special)}`);
   const filter = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
   const count = await db.query(`SELECT COUNT(*) AS n FROM panel_catch p ${filter}`, params);
@@ -279,7 +282,10 @@ async function instances(q: string, rarity: string, limit: number, offset: numbe
      ORDER BY k.ts DESC NULLS LAST, k.id`,
     params,
   );
-  return { total: Number(count.rows[0].n), results: page.rows };
+  const events = await db.query<{ special: string }>(
+    "SELECT DISTINCT special FROM panel_catch WHERE special <> '' ORDER BY special",
+  );
+  return { total: Number(count.rows[0].n), results: page.rows, specials: events.rows.map((row) => row.special) };
 }
 
 const int = (v: string | null, fallback: number, min: number, max: number): number => {
@@ -304,11 +310,12 @@ export async function handleData(
   }
   if (path === '/api/panel/data/instances') {
     const q = (search.get('q') ?? '').trim().slice(0, 100);
+    const special = (search.get('special') ?? '').slice(0, 40);
     const rarity = (search.get('class') ?? 'all').trim().slice(0, 20);
     const limit = int(search.get('limit'), 10, 1, 200);
     const offset = int(search.get('offset'), 0, 0, 200_000);
-    return cachedAnswer(req, `instances:${q}|${rarity}|${limit}|${offset}`, 15_000, () =>
-      instances(q, rarity, limit, offset),
+    return cachedAnswer(req, `instances:${JSON.stringify([q, rarity, special, limit, offset])}`, 15_000, () =>
+      instances(q, rarity, special, limit, offset),
     );
   }
   return null;

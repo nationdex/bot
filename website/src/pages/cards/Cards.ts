@@ -1,9 +1,10 @@
+import { eventStatus, peakChance, scheduleError, type Schedule } from '../../../../src/core/specialEvents';
 import { revealPanelItems } from '@/lib/panel-animations';
 import { CardsToolbar } from './CardsToolbar';
 import { PanelConfirm } from '@/components/feedback/PanelConfirm';
 import {
   createRegimeCard,
-  createSpecialCard,
+  saveSpecialCard,
   deleteCardBackground,
   fetchCardCatalog,
   getCardImageUrl,
@@ -96,8 +97,23 @@ createTemplate.innerHTML = `
       <div class="space-y-1.5"><label for="new-card-display" class="text-xs font-medium">Display name (optional)</label><input id="new-card-display" name="display_name" maxlength="80" autocomplete="off" class="${fieldClass}"></div>
       <div class="grid grid-cols-2 gap-3">
         <div class="space-y-1.5"><label for="new-card-emoji" class="text-xs font-medium">Emoji (optional)</label><input id="new-card-emoji" name="emoji" maxlength="64" autocomplete="off" class="${fieldClass}"></div>
-        <div class="space-y-1.5"><label for="new-card-rarity" class="text-xs font-medium">Rarity / chance</label><input id="new-card-rarity" name="rarity" type="number" min="0" step="any" value="0" class="${fieldClass}"></div>
+        <div class="space-y-1.5"><label for="new-card-rarity" class="text-xs font-medium">Catch chance (%)</label><input id="new-card-rarity" name="rarity" type="number" min="0" max="100" step="0.01" value="0" class="${fieldClass}"></div>
       </div>
+      <fieldset class="space-y-2 rounded-xl bg-[var(--admin-elevated)]/40 p-3 text-xs">
+        <label class="flex items-center gap-2"><input type="checkbox" name="enabled"> Enable automatic catches</label>
+        <p data-zone></p>
+        <label class="block">Starts (blank for immediately)<input type="datetime-local" step="any" name="start_date" class="${fieldClass}"></label>
+        <label class="block">Ends (blank for indefinitely)<input type="datetime-local" step="any" name="end_date" class="${fieldClass}"></label>
+        <output data-forecast class="block text-[var(--admin-accent)]"></output>
+        <label class="flex items-center gap-2"><input type="checkbox" name="tradeable" checked> Allow gifts and new auction listings</label>
+        <label class="flex items-center gap-2"><input type="checkbox" name="hidden"> Hide event announcement and emoji</label>
+        <p class="text-[var(--admin-muted)]">Hidden events still award their artwork. Rules also apply to previous catches.</p>
+      </fieldset>
+      <details class="space-y-2 text-xs"><summary class="cursor-pointer">Collection, variant and rendering</summary>
+      <label class="block">Collection<input name="collection" maxlength="48" class="${fieldClass}"></label>
+      <label class="block">Variant<input name="variant" maxlength="48" class="${fieldClass}"></label>
+      <label class="block">Eligible nation ID (blank for all)<input name="nation" maxlength="40" class="${fieldClass}"></label>
+      <label class="block">Card lettering<select name="renderer" class="${fieldClass}"><option value="classic">Classic · white</option><option value="gilt">Gilt · gold</option><option value="polar">Polar · ice blue</option></select></label></details>
       <div class="space-y-1.5"><label for="new-card-phrase" class="text-xs font-medium">Catch phrase (optional)</label><input id="new-card-phrase" name="catch_phrase" maxlength="200" autocomplete="off" class="${fieldClass}"></div>
       <div class="space-y-1.5"><label for="new-card-credits" class="text-xs font-medium">Credits (optional)</label><input id="new-card-credits" name="credits" maxlength="120" autocomplete="off" class="${fieldClass}"></div>
       <div class="space-y-1.5"><label for="new-card-background" class="text-xs font-medium">Background</label><select id="new-card-background" name="card" class="${fieldClass}"><option value="">Upload a new image</option></select></div>
@@ -149,7 +165,26 @@ export class CardsPage extends HTMLElement {
   private toolbar = new CardsToolbar();
   private confirm = new PanelConfirm();
 
+  private status(item: SpecialCardItem) {
+    return [
+      item.collection,
+      item.variant,
+      eventStatus(item),
+      Number((item.rarity * 100).toFixed(2)) + '%',
+      item.hidden && 'Hidden',
+      item.tradeable === false && 'Bound',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  }
+  private timer?: number;
   connectedCallback() {
+    this.timer = window.setInterval(() => {
+      for (const label of this.querySelectorAll<HTMLElement>('[data-event-id]')) {
+        const item = this.specials.find((event) => event.id === label.dataset.eventId);
+        if (item) label.textContent = this.status(item);
+      }
+    }, 15000);
     ++this.generation;
     this.style.display = 'contents';
     this.replaceChildren(template.content.cloneNode(true), this.confirm);
@@ -181,6 +216,7 @@ export class CardsPage extends HTMLElement {
   }
 
   disconnectedCallback() {
+    window.clearInterval(this.timer);
     ++this.generation;
     ++this.fileGeneration;
     this.querySelectorAll('dialog').forEach((dialog) => dialog.close());
@@ -226,7 +262,13 @@ export class CardsPage extends HTMLElement {
     const query = this.searchQuery.toLowerCase();
     const cards = this.category === 'regimes' ? this.regimes : this.specials;
     const filtered = cards.filter((card) =>
-      [card.name, card.id, (card as SpecialCardItem).description].some((value) => value?.toLowerCase().includes(query)),
+      [
+        card.name,
+        card.id,
+        (card as SpecialCardItem).variant,
+        (card as SpecialCardItem).collection,
+        (card as SpecialCardItem).description,
+      ].some((value) => value?.toLowerCase().includes(query)),
     );
     grid.replaceChildren(...filtered.map((card) => this.tile(card, this.category)));
     revealPanelItems(grid.children, 'Y');
@@ -268,10 +310,19 @@ export class CardsPage extends HTMLElement {
     const description = tile.querySelector<HTMLElement>('[data-description]')!;
     description.textContent = category === 'specials' ? ((card as SpecialCardItem).description ?? '') : '';
     description.hidden = !description.textContent;
-    tile.querySelector<HTMLElement>('[data-actions]')!.hidden = category !== 'regimes';
+    if (category === 'specials') {
+      const item = card as SpecialCardItem;
+      const edit = tile.querySelector<HTMLButtonElement>('[data-replace]')!;
+      edit.title = edit.textContent = 'Edit event';
+      tile.querySelector<HTMLElement>('[data-delete]')!.hidden = true;
+      const status = tile.querySelector<HTMLElement>('[data-category]')!;
+      status.dataset.eventId = item.id;
+      status.textContent = this.status(item);
+    }
     tile.querySelector('[data-replace]')!.addEventListener('click', (event) => {
       event.stopPropagation();
-      this.openReplace(card as RegimeCardItem);
+      if (category === 'specials') this.openCreate(card as SpecialCardItem);
+      else this.openReplace(card as RegimeCardItem);
     });
     tile.querySelector('[data-delete]')!.addEventListener('click', (event) => {
       event.stopPropagation();
@@ -338,10 +389,20 @@ export class CardsPage extends HTMLElement {
     dialog.querySelector<HTMLAnchorElement>('[data-download]')!.download = card.id + '.png';
     dialog.querySelector('[data-close]')!.addEventListener('click', () => dialog.close());
     const replace = dialog.querySelector<HTMLButtonElement>('[data-replace]')!;
-    replace.hidden = category !== 'regimes';
+    if (category === 'specials') {
+      replace.title = replace.textContent = 'Edit event';
+      const item = card as SpecialCardItem;
+      dialog.querySelector('[data-type]')!.textContent = this.status(item);
+      assigned.hidden = false;
+      assigned.textContent =
+        (item.start_date == null ? 'Open start' : new Date(item.start_date).toLocaleString()) +
+        ' – ' +
+        (item.end_date == null ? 'Open end' : new Date(item.end_date).toLocaleString());
+    }
     replace.addEventListener('click', () => {
       dialog.close();
-      this.openReplace(card as RegimeCardItem);
+      if (category === 'specials') this.openCreate(card as SpecialCardItem);
+      else this.openReplace(card as RegimeCardItem);
     });
     this.show(dialog);
   }
@@ -413,25 +474,85 @@ export class CardsPage extends HTMLElement {
     this.show(dialog, () => this.replacing);
   }
 
-  private openCreate() {
+  private openCreate(existing?: SpecialCardItem) {
     const view = this.generation;
     const special = this.category === 'specials';
     const dialog = clone<HTMLDialogElement>(createTemplate);
-    dialog.querySelector('h3')!.textContent = special ? 'Add Special Card' : 'Add Regime Card';
-    dialog.querySelector('[data-hint]')!.textContent = special
-      ? 'Reuse an existing background or upload a new one.'
-      : 'Creates a new card background for nations to use.';
+    dialog.querySelector('h3')!.textContent = existing
+      ? 'Edit event'
+      : special
+        ? 'Add Special Card'
+        : 'Add Regime Card';
+    dialog.querySelector('[data-hint]')!.textContent = existing
+      ? 'The ID and artwork stay attached to existing catches.'
+      : special
+        ? 'Reuse an existing background or upload a new one.'
+        : 'Creates a new card background for nations to use.';
     dialog.querySelector<HTMLElement>('[data-special]')!.hidden = !special;
     const form = dialog.querySelector('form')!;
     const input = dialog.querySelector<HTMLInputElement>('input[type="file"]')!;
     const choose = dialog.querySelector<HTMLButtonElement>('[data-choose]')!;
     const label = dialog.querySelector<HTMLElement>('[data-label]')!;
     const upload = dialog.querySelector<HTMLElement>('[data-upload]')!;
-    const select = dialog.querySelector<HTMLSelectElement>('select')!;
+    const select = dialog.querySelector<HTMLSelectElement>('[name=card]')!;
     const submit = dialog.querySelector<HTMLButtonElement>('[type="submit"]')!;
     const cancel = dialog.querySelector<HTMLButtonElement>('[data-cancel]')!;
     const error = dialog.querySelector<HTMLElement>('[data-error]')!;
     for (const regime of this.regimes) select.append(new Option(`${regime.name} (${regime.id})`, regime.id));
+    const control = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
+    const dateValue = (key: string) => (control(key).value ? new Date(control(key).value).getTime() : null);
+    const schedule = (): Schedule => ({
+      enabled: control('enabled').checked,
+      rarity: Number(control('rarity').value) / 100,
+      start_date: dateValue('start_date'),
+      end_date: dateValue('end_date'),
+    });
+    if (existing) {
+      submit.textContent = 'Save event';
+      control('name').value = existing.id;
+      control('name').readOnly = true;
+      control('display_name').value = existing.name;
+      for (const key of ['emoji', 'credits', 'catch_phrase', 'collection', 'variant', 'nation'] as const)
+        control(key).value = existing[key] ?? '';
+      control('renderer').value = existing.renderer || 'classic';
+      control('hidden').checked = existing.hidden;
+      control('tradeable').checked = existing.tradeable !== false;
+      control('enabled').checked = existing.enabled;
+      control('rarity').value = String(Number((existing.rarity * 100).toFixed(2)));
+      for (const key of ['start_date', 'end_date'] as const) {
+        const time = existing[key];
+        if (time != null)
+          control(key).value = new Date(time - new Date(time).getTimezoneOffset() * 60000).toISOString().slice(0, -1);
+      }
+      select.replaceChildren(new Option(existing.card, existing.card));
+      select.parentElement!.hidden = true;
+    }
+    if (special) {
+      control('rarity').required = true;
+      form.querySelector('[data-zone]')!.textContent =
+        'Local time · ' + Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const others = this.specials.filter((item) => item.id !== existing?.id);
+      const forecast = () => {
+        const draft = schedule();
+        const peak = peakChance({ ...draft, nation: control('nation').value.trim() }, others);
+        const issue =
+          scheduleError(draft) ||
+          (draft.enabled && peak > 100
+            ? 'Overlapping events exceed 100% by ' + Number((peak - 100).toFixed(2)) + '%.'
+            : '');
+        control('rarity').setCustomValidity(issue);
+        form.querySelector('[data-forecast]')!.textContent =
+          issue ||
+          eventStatus(draft) +
+            ' · At peak overlap, ' +
+            Number(peak.toFixed(2)) +
+            '% special and ' +
+            Number((100 - peak).toFixed(2)) +
+            '% ordinary.';
+      };
+      form.addEventListener('input', forecast);
+      forecast();
+    }
     let image: string | undefined;
     let creating = false;
     let reading = false;
@@ -486,15 +607,24 @@ export class CardsPage extends HTMLElement {
       sync();
       try {
         const result = special
-          ? await createSpecialCard({
-              name,
-              display_name: field('display_name') || undefined,
-              emoji: field('emoji') || undefined,
-              rarity: Number(field('rarity')) || 0,
-              catch_phrase: field('catch_phrase') || undefined,
-              credits: field('credits') || undefined,
-              ...(reuse ? { card: select.value } : { data: base64 }),
-            })
+          ? await saveSpecialCard(
+              {
+                name,
+                display_name: field('display_name'),
+                emoji: field('emoji'),
+                hidden: control('hidden').checked,
+                tradeable: control('tradeable').checked,
+                collection: field('collection'),
+                variant: field('variant'),
+                nation: field('nation'),
+                renderer: field('renderer'),
+                ...schedule(),
+                catch_phrase: field('catch_phrase'),
+                credits: field('credits'),
+                ...(existing ? {} : reuse ? { card: select.value } : { data: base64 }),
+              },
+              !!existing,
+            )
           : await createRegimeCard(name, base64!);
         if (!result.ok) throw new Error(result.error || 'Creation failed');
         if (view !== this.generation) return;

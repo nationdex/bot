@@ -14,7 +14,11 @@ export default new ForgeFunction({
   code: `
   $let[id;$env[id]]
   $let[colID;$collectible[$get[id];id]]
-  $let[bg;$jsonVar[config;paths.cards]/$collectibleInfo[$get[colID];regime].png]
+  $let[event;$collectible[$get[id];special]]
+  $let[art;$getSpecial[$get[event];card]]
+  $let[style;$getSpecial[$get[event];renderer]]
+  $let[ink;$if[$get[style]==gilt;#FFDB80;$if[$get[style]==polar;#A1EDFF;#FFFFFF]]]
+  $let[bg;$jsonVar[config;paths.cards]/$default[$replace[$get[art];.png;];$collectibleInfo[$get[colID];regime]].png]
   $let[name;$toUpperCase[$default[$replace[$collectibleInfo[$get[colID];short_name];null;];$collectibleInfo[$get[colID];name]]]]
   $let[economyIcon;$jsonVar[config;paths.icons]/$collectibleInfo[$get[colID];economy]]
   $let[card;$jsonVar[config;paths.window_art]/$collectibleInfo[$get[colID];collection_card]]
@@ -28,10 +32,10 @@ export default new ForgeFunction({
 
   $createCanvas[info;1428;2000]
   $drawImage[info;$get[bg];0;0;1428;2000]
-  $drawText[info;fill;$get[name];133px collectible_name;#FFFFFF;67;219;1100]
+  $drawText[info;fill;$get[name];133px collectible_name;$get[ink];67;219;1100]
   $drawImage[info;$get[economyIcon];1195;95;143;143]
   $drawImage[info;$get[card];67;267;1295;695]
-  $drawText[info;fill;$get[capacity];70px ability_name;#FFFFFF;114;1104;1270]
+  $drawText[info;fill;$get[capacity];70px ability_name;$get[ink];114;1104;1270]
 
   $arrayLoad[words; ;$get[description]]
   $arrayCreate[wrapLines]

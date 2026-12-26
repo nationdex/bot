@@ -21,32 +21,35 @@ export default new ForgeFunction({
   $let[type;$if[$env[type]==guild;guild;user]]
   $let[raw;$if[$get[type]==guild;$getGuildVar[blacklist;$env[id]];$getUserVar[blacklist;$env[id]]]]
   $let[hist;$if[$get[type]==guild;$getGuildVar[blacklistHistory;$env[id]];$getUserVar[blacklistHistory;$env[id]]]]
-  $return[$js[(async () => {
-    const type = ctx.getKeyword('type');
-    const id = String(ctx.getEnvironmentKey('id'));
-    const e = JSON.parse(ctx.getKeyword('raw') || 'null') || {};
-    const entry = Number(e.timestamp) > 0 ? e : null;
-    const history = JSON.parse(ctx.getKeyword('hist') || 'null') || new Array();
-    const nl = String.fromCharCode(10);
-    const tick = String.fromCharCode(96);
-    const code = (v) => tick + v + tick;
-    const unix = (ms) => Math.floor(ms / 1000);
-    const oneLine = (text, max) => {
-      const flat = String(text || 'None').split(String.fromCharCode(10)).join(' ').split(' ').filter((p) => p.length).join(' ') || 'None';
-      return flat.length > max ? flat.slice(0, max - 3) + '...' : flat;
-    };
-    const name = async (uid) => {
-      const u = await ctx.client.users.fetch(uid).catch(() => null);
-      return u && u.username ? u.username : 'unknown';
-    };
-    const guildName = type === 'guild' ? (ctx.client.guilds.cache.get(id)?.name ?? '') : '';
-    const label = type === 'user' ? code(await name(id)) + ' (' + code(id) + ')' : (guildName ? '**' + oneLine(guildName, 60) + '** (' + code(id) + ')' : 'Server ' + code(id));
-    const status = entry
-      ? '- **Status:** Blacklisted' + nl + '- **Reason:** ' + oneLine(entry.reason, 300) + nl + '- **Moderator:** ' + code(await name(entry.moderator)) + ' (' + code(entry.moderator) + ')' + nl + '- **Since:** <t:' + unix(entry.timestamp) + ':f> (<t:' + unix(entry.timestamp) + ':R>)'
-      : '- **Status:** Not blacklisted';
-    const recent = await Promise.all(history.slice(0, 10).map(async (h) => '- **' + (h.action === 'blacklist' ? 'Blacklisted' : 'Removed') + '** · <t:' + unix(h.timestamp) + ':R> · by ' + code(await name(h.moderator)) + ' · ' + oneLine(h.reason, 120)));
-    if (history.length > 10) recent.push('-# ...and ' + (history.length - 10) + ' older entries');
-    return JSON.stringify({ type: type, id: id, blacklisted: !!entry, title: '## Blacklist: ' + label, status: status, history: recent.length ? recent.join(nl) : '- No history' });
-  })()]]
+  $jsonLoad[entry;$default[$get[raw];{}]]
+  $arrayCreate[history]
+  $if[$isArray[$get[hist]];$jsonLoad[history;$get[hist]]]
+  $jsonLoad[result;{"type":"$get[type]","id":"$env[id]"}]
+  $let[label;Server \`$env[id]\`]
+  $if[$get[type]==user;
+    $let[label;\`$fetchUsername[$env[id]]\` (\`$env[id]\`)]
+  ;
+    $if[$guildExists[$env[id]];$let[label;**$cropText[$guildName[$env[id]];0;57;...]** (\`$env[id]\`)]]
+  ]
+  $!jsonSet[result;title;## Blacklist: $get[label]]
+  $!jsonSet[result;blacklisted;$checkCondition[$default[$env[entry;timestamp];0]>0]]
+  $if[$env[result;blacklisted];
+    $let[stamp;$floor[$divide[$env[entry;timestamp];1000]]]
+    $let[reason;$default[$trim[$replaceRegex[$env[entry;reason];\\\\s+;g; ]];None]]
+    $!jsonSet[result;status;- **Status:** Blacklisted
+- **Reason:** $cropText[$get[reason];0;297;...]
+- **Moderator:** \`$fetchUsername[$env[entry;moderator]]\` (\`$env[entry;moderator]\`)
+- **Since:** <t:$get[stamp]:f> (<t:$get[stamp]:R>)]
+  ;
+    $!jsonSet[result;status;- **Status:** Not blacklisted]
+  ]
+  $arraySlice[history;recent;0;10]
+  $arrayMap[recent;action;
+    $let[reason;$default[$trim[$replaceRegex[$env[action;reason];\\\\s+;g; ]];None]]
+    $return[- **$if[$env[action;action]==blacklist;Blacklisted;Removed]** · <t:$floor[$divide[$env[action;timestamp];1000]]:R> · by \`$fetchUsername[$env[action;moderator]]\` · $cropText[$get[reason];0;117;...]]
+  ;lines]
+  $if[$arrayLength[history]>10;$!arrayPush[lines;-# ...and $sub[$arrayLength[history];10] older entries]]
+  $!jsonSet[result;history;$default[$arrayJoin[lines;$decodeURIComponent[%0A]];- No history]]
+  $return[$env[result]]
   `,
 });

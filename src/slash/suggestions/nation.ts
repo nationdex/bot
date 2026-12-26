@@ -24,10 +24,10 @@ export default SlashCommand('suggestions.nation', `
     ]
   ]
 
-  $jsonLoad[built;$suggestionFields[nation]]
-  $!jsonSet[built;fields;spawn_art;$get[spawn]]
-  $if[$get[window]!=;$!jsonSet[built;fields;window_art;$get[window]]]
-  $let[id;$createSuggestion[nation;$authorID;$env[built;fields];$option[image];$get[altUrl]]]
+  $jsonLoad[built;$suggestionFields]
+  $!jsonSet[built;spawn_art;$get[spawn]]
+  $if[$get[window]!=;$!jsonSet[built;window_art;$get[window]]]
+  $let[id;$createSuggestion[nation;$authorID;$env[built];$option[image];$get[altUrl]]]
 
   $interactionReply[
     $addTextDisplay[Your $jsonVar[keywords;collectible.singular] suggestion was submitted as **#$get[id]**. Staff will review it and you will get a DM when it is resolved.]

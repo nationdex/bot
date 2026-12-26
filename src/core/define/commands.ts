@@ -6,18 +6,10 @@ export interface CommandsOptions {
   path?: string;
 }
 
-let client: ForgeClient | null = null;
-let path = 'dist/commands';
-
-export function initCommands(options: CommandsOptions = {}, instance: ForgeClient): void {
-  client = instance;
-  path = options.path !== undefined ? options.path : 'dist/commands';
-  if (path) {
-    client.commands.load(path);
-  }
+export function initCommands(options: CommandsOptions = {}, client: ForgeClient): void {
+  const path = options.path ?? 'dist/commands';
+  if (path) client.commands.load(path);
 }
-
-const initializer = initCommands;
 
 export class Commands extends ForgeExtension {
   public name = 'Commands';
@@ -31,7 +23,7 @@ export class Commands extends ForgeExtension {
   }
 
   public init(client: ForgeClient): void {
-    initializer(this.options, client);
+    initCommands(this.options, client);
   }
 }
 
@@ -69,4 +61,4 @@ export function command(
     type,
     code: GUARDED_EVENTS.has(type) ? withBlacklistGuard(options.code ?? '', 'silent') : (options.code ?? ''),
   });
-};
+}

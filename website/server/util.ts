@@ -24,7 +24,8 @@ export async function readBoundedText(req: Request, maxBytes: number): Promise<s
     timedOut = true;
     void reader.cancel().catch(() => {});
   }, 5000);
-  const bytes = new Uint8Array(maxBytes);
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let text = '';
   let size = 0;
   try {
     for (;;) {
@@ -35,11 +36,12 @@ export async function readBoundedText(req: Request, maxBytes: number): Promise<s
         void reader.cancel().catch(() => {});
         return tooLarge();
       }
-      bytes.set(value, size);
+      text += decoder.decode(value, { stream: true });
       size += value.byteLength;
     }
-    return new TextDecoder().decode(bytes.subarray(0, size));
+    return text + decoder.decode();
   } catch {
+    void reader.cancel().catch(() => {});
     return json(
       { ok: false, error: timedOut ? 'Request body timed out.' : 'Could not read request body.' },
       timedOut ? 408 : 400,

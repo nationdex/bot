@@ -17,7 +17,7 @@ $arrayJoin[option;
     $addContainer[
       $addSection[
         $addTextDisplay[## $jsonVar[config;bot.name] Commands
--# $applicationCommandCount commands
+-# $arrayLength[commands] top-level commands
 -# $get[total] subcommands]
         $addThumbnail[$userAvatar[$botID]]
       ]

@@ -4,7 +4,7 @@ export default SlashCommand('collectibles.sell', `
   $let[id;$replace[$option[$jsonVar[keywords;collectible.singular]];#;]]
   $jsonLoad[collectibles;$getUserData[$authorID;collectibleIDs]]
 
-  $onlyIf[$arrayIncludes[collectibles;$get[id]];
+  $onlyIf[$arrayIndexOf[collectibles;$get[id]]!=-1;
     $err[invalid_collectible;true]
   ]
 

@@ -15,7 +15,9 @@ export default command('interaction.collectibles.gift', `
       $let[id;$arrayAt[cid;4]]
       $let[colID;$collectible[$get[id];id]]
       
-      $transferUserCollectible[$get[user];$get[id]]
+      $onlyIf[$transferUserCollectible[$get[user];$get[id]]==true;
+        $interactionUpdate[This catch is no longer eligible for gifting.]
+      ]
       
       $interactionUpdate[
         $addContainer[

@@ -3,25 +3,25 @@ import { baseAccessRoles } from '../../config/variables';
 
 export default new ForgeFunction({
   name: 'accessData',
-  // The stored access data (roles, API tokens, eval channel) with the default roles filled in: every default role that staff did not delete or change is present, and owner is always * . Returns JSON.
+  // Preserve configured and removed roles. The owner always retains full access.
   params: [],
   code: `
-  $let[raw;$getGlobalVar[access]]
-  $return[$js[
-    const stored = JSON.parse(ctx.getKeyword('raw') || 'null') || {};
-    const defaults = {};
-    '${Object.entries(baseAccessRoles).map(([name, caps]) => name + '=' + caps.join(',')).join('|')}'.split('|').forEach((entry) => Reflect.set(defaults, entry.split('=').at(0), entry.split('=').at(1).split(',')));
-    const removed = Array.isArray(stored.removedRoles) ? stored.removedRoles : new Array();
-    const roles = Object.assign({}, stored.roles || {});
-    Object.keys(defaults).forEach((name) => {
-      if (!Object.prototype.hasOwnProperty.call(roles, name) && !removed.includes(name)) Reflect.set(roles, name, Reflect.get(defaults, name));
-    });
-    Reflect.set(roles, 'owner', new Array('*'));
-    stored.roles = roles;
-    stored.removedRoles = removed;
-    stored.tokens = stored.tokens || {};
-    stored.evalChannel = stored.evalChannel || '';
-    JSON.stringify(stored)
-  ]]
+  $jsonLoad[acc;$default[$getGlobalVar[access];{}]]
+  $jsonLoad[roles;$default[$env[acc;roles];{}]]
+  $arrayCreate[removed]
+  $if[$isArray[$env[acc;removedRoles]];$jsonLoad[removed;$env[acc;removedRoles]]]
+  $jsonLoad[defaults;$decodeURIComponent[${encodeURIComponent(JSON.stringify(baseAccessRoles))}]]
+  $jsonLoad[names;$jsonKeys[defaults]]
+  $arrayForEach[names;role;
+    $if[$and[$jsonHas[roles;$env[role]]==false;$arrayIncludes[removed;$env[role]]==false];
+      $!jsonSet[roles;$env[role];$env[defaults;$env[role]]]
+    ]
+  ]
+  $!jsonSet[roles;owner;$env[defaults;owner]]
+  $!jsonSet[acc;roles;$env[roles]]
+  $!jsonSet[acc;removedRoles;$env[removed]]
+  $if[$jsonHas[acc;tokens]==false;$!jsonSet[acc;tokens;{}]]
+  $if[$jsonHas[acc;evalChannel]==false;$!jsonSet[acc;evalChannel;""]]
+  $return[$env[acc]]
   `,
 });

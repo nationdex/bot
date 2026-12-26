@@ -39,6 +39,9 @@ template.innerHTML = `
         <select data-rarity aria-label="Instance class" class="h-full w-full cursor-pointer appearance-none rounded-[inherit] bg-transparent pl-3 pr-8 text-inherit outline-none"><option value="all">All Classes</option></select>
         <svg class="pointer-events-none absolute right-3 h-4 w-4 opacity-50" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
       </div>
+      <select data-special aria-label="Special event" class="h-9 w-full sm:w-40 rounded-lg px-3 text-xs ${admin.card} ${admin.fg}">
+        <option value="">All catches</option><option value="*">Any special</option><option value=":ordinary">Ordinary only</option>
+      </select>
     </div>
     <div data-selection hidden class="flex items-center gap-2 shrink-0">
       <span class="text-xs ${admin.muted}"></span>
@@ -74,6 +77,7 @@ const pageButtons = [
 
 export class InstancesPage extends HTMLElement {
   searchQuery = '';
+  private special = '';
   private rarity = 'all';
   private page = 1;
   private pageSize = 10;
@@ -104,6 +108,14 @@ export class InstancesPage extends HTMLElement {
       this.page = 1;
       void this.load();
     });
+    const events = this.querySelector<HTMLSelectElement>('[data-special]')!;
+    events.value = this.special;
+    events.addEventListener('change', () => {
+      this.selected.clear();
+      this.special = events.value;
+      this.page = 1;
+      void this.load();
+    });
     const pageSize = this.querySelector<HTMLSelectElement>('select[name="pagesize"]')!;
     pageSize.value = String(this.pageSize);
     pageSize.addEventListener('change', () => {
@@ -113,6 +125,7 @@ export class InstancesPage extends HTMLElement {
     });
     this.querySelector<HTMLInputElement>('[data-select-all]')!.addEventListener('change', (event) => {
       for (const item of this.items) {
+        if (item.rawParsed.locked) continue;
         if ((event.currentTarget as HTMLInputElement).checked) this.selected.set(item.id, item);
         else this.selected.delete(item.id);
       }
@@ -137,13 +150,21 @@ export class InstancesPage extends HTMLElement {
     const data = await fetchInstancesPage({
       query: this.searchQuery.trim(),
       rarity: this.rarity,
+      special: this.special,
       page: this.page,
       pageSize: this.pageSize,
     }).catch(() => null);
     if (!this.isConnected || generation !== this.generation) return;
     this.loading = false;
     if (data) {
+      const events = this.querySelector<HTMLSelectElement>('[data-special]')!;
+      events.length = 3;
+      const ids = new Set(data.specials);
+      if (this.special && !['*', ':ordinary'].includes(this.special)) ids.add(this.special);
+      for (const id of ids) events.add(new Option(id, id));
+      events.value = this.special;
       this.items = data.items;
+      for (const item of this.items) if (item.rawParsed.locked) this.selected.delete(item.id);
       this.total = data.total;
       const lastPage = Math.max(1, Math.ceil(this.total / this.pageSize));
       if (this.page > lastPage) {
@@ -198,8 +219,9 @@ export class InstancesPage extends HTMLElement {
     selection.hidden = !this.selected.size;
     selection.querySelector('span')!.textContent = this.selected.size + ' selected';
     const all = this.querySelector<HTMLInputElement>('[data-select-all]')!;
-    all.disabled = this.loading || !this.items.length;
-    all.checked = !all.disabled && this.items.every((item) => this.selected.has(item.id));
+    const eligible = this.items.filter((item) => !item.rawParsed.locked);
+    all.disabled = this.loading || !eligible.length;
+    all.checked = !all.disabled && eligible.every((item) => this.selected.has(item.id));
     this.querySelectorAll<HTMLInputElement>('tbody input').forEach((input) => {
       input.checked = this.selected.has(input.value);
       input.closest('tr')!.classList.toggle('bg-[var(--admin-elevated)]/60', input.checked);
@@ -235,7 +257,7 @@ export class InstancesPage extends HTMLElement {
     }
     const empty = this.querySelector<HTMLElement>('[data-empty]')!;
     empty.hidden = this.loading || this.total > 0;
-    const filtered = this.searchQuery || this.rarity !== 'all';
+    const filtered = this.searchQuery || this.special || this.rarity !== 'all';
     empty.children[0].textContent = this.searchQuery
       ? `No nation instances found matching "${this.searchQuery}"`
       : this.rarity !== 'all'
@@ -255,6 +277,7 @@ export class InstancesPage extends HTMLElement {
     const input = document.createElement('input');
     input.type = 'checkbox';
     input.value = item.id;
+    input.disabled = !!item.rawParsed.locked;
     input.setAttribute('aria-label', 'Select instance ' + item.id);
     input.className = 'h-4 w-4 rounded accent-zinc-500 cursor-pointer';
     input.addEventListener('change', () => {
@@ -266,6 +289,12 @@ export class InstancesPage extends HTMLElement {
     const description = row.insertCell();
     description.className = 'py-3 px-4 text-sm font-medium ' + admin.fg;
     description.textContent = item.description;
+    if (item.rawParsed.special) {
+      const tag = document.createElement('span');
+      tag.className = 'block text-xs text-[var(--admin-accent)]';
+      tag.textContent = 'Special · ' + String(item.rawParsed.special);
+      description.append(tag);
+    }
     const rarity = document.createElement('span');
     rarity.className =
       'capitalize px-2 py-0.5 rounded-full bg-[var(--admin-elevated)] text-[var(--admin-fg)] text-[11px] font-medium';
@@ -285,7 +314,8 @@ export class InstancesPage extends HTMLElement {
     remove.type = 'button';
     remove.className =
       'inline-flex items-center justify-center rounded-md font-medium transition-colors h-7 px-2.5 text-xs bg-[var(--admin-elevated)] text-red-400/80 hover:bg-red-500/10 hover:text-red-400';
-    remove.textContent = 'Delete';
+    remove.disabled = input.disabled;
+    remove.textContent = input.disabled ? 'Locked' : 'Delete';
     remove.addEventListener('click', () => this.confirmDelete([item]));
     actions.append(remove);
   }
