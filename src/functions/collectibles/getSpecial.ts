@@ -20,9 +20,13 @@ export default new ForgeFunction({
   code: `
   $let[ev;$env[name]]
   $let[val;$env[value]]
+  $if[$or[$get[ev]==;$get[ev]==null];$return[]]
   $jsonLoad[specials;$getGlobalVar[specials]]
+  $if[$jsonHas[specials;$get[ev]]!=true;$return[]]
   $jsonLoad[special;$env[specials;$get[ev]]]
-  
+
+  $if[$and[$get[val]==emoji;$env[special;hidden]==true];$return[]]
+  $if[$get[val]==bound;$return[$and[$jsonHas[special;tradeable];$env[special;tradeable]==false]]]
   $return[$if[$get[val]!=;$env[special;$get[val]];$env[special]]]
   `,
 });

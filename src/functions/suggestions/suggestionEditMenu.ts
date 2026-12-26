@@ -26,22 +26,9 @@ export default new ForgeFunction({
   ],
   code: `
   $let[id;$env[id]]
-  $let[raw;$getSuggestion[$get[id]]]
-  $jsonLoad[opts;$js[
-    (() => {
-      const meta = ${JSON.stringify(suggestionEditFields)}
-      const s = JSON.parse(String(ctx.getKeyword('raw') || '{}'))
-      const f = s.fields || {}
-      const keys = Object.keys(meta).filter((k) => Reflect.get(meta, k).type === s.type)
-      const show = (k) => {
-        const info = Reflect.get(meta, k)
-        if (info.kind === 'file') return Reflect.get(f, k) ? 'Replace the current image' : 'Add an image'
-        const v = String(Reflect.get(f, k) ?? '').split(String.fromCharCode(10)).join(' ')
-        return v ? 'Now: ' + v.slice(0, 80) : 'Not set'
-      }
-      return JSON.stringify(keys.map((k) => ({ key: k, name: Reflect.get(meta, k).label, desc: show(k) })))
-    })()
-  ]]
+  $jsonLoad[suggestion;$getSuggestion[$get[id]]]
+  $jsonLoad[meta;$decodeURIComponent[${encodeURIComponent(JSON.stringify(suggestionEditFields))}]]
+  $jsonLoad[keys;$jsonKeys[meta]]
   $return[
     $addContainer[
       $addTextDisplay[## Edit suggestion #$get[id]
@@ -49,8 +36,16 @@ export default new ForgeFunction({
       $addSeparator
       $addActionRow
       $addStringSelectMenu[suggestion-ef-$get[id]-$env[filter]-$env[page];Select a field to edit]
-      $arrayForEach[opts;opt;
-        $addOption[$env[opt;name];$env[opt;desc];$env[opt;key]]
+      $arrayForEach[keys;key;
+        $if[$env[meta;$env[key];type]==$env[suggestion;type];
+          $let[current;$env[suggestion;fields;$env[key]]]
+          $if[$env[meta;$env[key];kind]==file;
+            $let[desc;$if[$get[current]!=;Replace the current image;Add an image]]
+          ;
+            $let[desc;$if[$get[current]!=;Now: $cropText[$replace[$get[current];$decodeURIComponent[%0A]; ];0;80];Not set]]
+          ]
+          $addOption[$env[meta;$env[key];label];$get[desc];$env[key]]
+        ]
       ]
       $addActionRow
       $addButton[suggestion-bd-$get[id]-$env[filter]-$env[page];Cancel;Secondary;↩️]

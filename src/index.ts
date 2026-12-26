@@ -1,11 +1,15 @@
-import './core/runtime/native';
+import { acquireDatabase } from './core/databaseAccess';
+import { getPgliteAssets } from './core/runtime/native';
+import { DataBase } from '@nationdex/db/database';
 
-import { get_forgescriptNative, get_forgescriptEvents, get_canvasFunctions, get_dbFunctions, get_dbEvents, get_apiFunctions, get_botFunctions, get_botCommands, get_botSlash } from './bundle-imports';
+import { get_forgescriptNative, get_forgescriptEvents, get_canvasFunctions, get_botFunctions, get_botCommands, get_botSlash } from './bundle-imports';
 require('@tryforge/forgescript/dist/functions/recursiveReaddirSync').default = () => [];
 
 import { ForgeCanvas } from '@tryforge/forge.canvas';
-import { API } from '@nationdex/api';
+import { API, apiFunctions } from '@nationdex/api';
+import { extrasAllowedOrigins, loadExtras } from './core/extras';
 import { DB } from '@nationdex/db';
+import { functions as dbFunctions } from '@nationdex/db/functions';
 import { ForgeClient, FunctionManager, EventManager } from '@tryforge/forgescript';
 import {
   variables,
@@ -14,90 +18,48 @@ import {
   initSlashCommands,
 } from './core';
 import { evalFunctions } from './core/runtime/evalRunner';
+import specialEvent from './core/specialNative';
 import { startPanel } from './core/panel';
 
-const api = new API({
+const apiOptions = {
   path: 'src/api_routes',
   port: parseInt(process.env.API_PORT || '2222', 10),
-});
-
-const db = new DB({
-  folder: process.env.DATABASE_FOLDER || './database',
-});
+  cors: {
+    origins: extrasAllowedOrigins,
+    pathPrefix: ['/v1/extras', '/v1/discovery'],
+  },
+};
+const api = new API(apiOptions);
 
 const canvas = new ForgeCanvas();
 
-const getReq = (arr: any[]) => arr.map(a => a.default ?? a).filter(Boolean);
+const getReq = <T>(arr: T[]) => arr.map(a => (a as { default?: T }).default ?? a).filter(Boolean);
 
 // Register native and extension functions before initializing client
 FunctionManager.addMany(getReq(get_forgescriptNative()));
 FunctionManager.addMany(getReq(get_canvasFunctions()));
-FunctionManager.addMany(getReq(get_dbFunctions()));
-FunctionManager.addMany(getReq(get_apiFunctions()));
+FunctionManager.addMany(dbFunctions);
+FunctionManager.addMany(apiFunctions);
 FunctionManager.addMany(evalFunctions);
+FunctionManager.addMany([specialEvent]);
 
-const dex = new ForgeClient({
-  intents: [
-    'Guilds',
-    'GuildMessages',
-    'MessageContent',
-  ],
-  prefixes: ['<@$botID>', '$callFunction[jsonVar;config;prefix]'],
-  extensions: [
-    canvas,
-    db,
-  ],
-});
-
-
-// Register client events
-EventManager.Loaded['native'] = {};
-for (const req of getReq(get_forgescriptEvents())) {
-  EventManager.Loaded['native'][req.name] = req;
-}
-
-dex.options.events = [
-  'messageCreate',
-  'interactionCreate',
-  'clientReady',
-  'guildCreate',
-];
-dex.events.load('native', dex.options.events);
-
-// Register DB events
-EventManager.Loaded['DBEvents'] = {};
-for (const req of getReq(get_dbEvents())) {
-  EventManager.Loaded['DBEvents'][req.name] = req;
-}
-if (db.options?.events?.length) {
-  dex.events.load('DBEvents', db.options.events);
-}
-
-const flushAndExit = async () => {
+let databaseStarted = false;
+let closing = false;
+async function shutdown(status: number) {
+  if (closing) return;
+  closing = true;
+  if (!databaseStarted) process.exit(status);
+  const deadline = setTimeout(() => process.exit(1), 30000);
+  deadline.unref();
   try {
-    const pg = (dex as any)?.db?.pg;
-    if (typeof pg?.close === 'function') {
-      await pg.close();
-      console.log('database connection closed');
-    }
-  } catch {
-    // ignore
+    await DataBase.close();
+    console.log('database connection closed');
+  } catch (error) {
+    console.error('Database shutdown failed:', error);
+    status = 1;
   }
-  process.exit(0);
-};
-
-process.on('SIGINT', flushAndExit);
-process.on('SIGTERM', flushAndExit);
-
-process.on('unhandledRejection', (reason) => {
-  console.error('[FATAL] Unhandled Promise Rejection:', reason);
-  process.exit(1);
-});
-
-process.on('uncaughtException', (err) => {
-  console.error('[FATAL] Uncaught Exception:', err);
-  process.exit(1);
-});
+  process.exit(status);
+}
 
 async function main() {
   const token = process.env.TOKEN;
@@ -105,6 +67,51 @@ async function main() {
     throw new Error('Discord bot token is missing or not configured. Please set a valid TOKEN in your .env file.');
   }
 
+  const folder = process.env.DATABASE_FOLDER || './database';
+  const assets = getPgliteAssets();
+  // Keep the directory locked until the process exits, even during shutdown.
+  await acquireDatabase(folder, assets);
+  const db = new DB({ folder, assets });
+  const dex = new ForgeClient({
+    intents: [
+      'Guilds',
+      'GuildMessages',
+      'MessageContent',
+    ],
+    prefixes: ['<@$botID>', '$callFunction[jsonVar;config;prefix]'],
+    extensions: [
+      canvas,
+      db,
+    ],
+  });
+  databaseStarted = true;
+
+  // Register client events
+  EventManager.Loaded['native'] = {};
+  for (const req of getReq(get_forgescriptEvents())) {
+    EventManager.Loaded['native'][req.name] = req;
+  }
+
+  dex.options.events = [
+    'messageCreate',
+    'interactionCreate',
+    'clientReady',
+    'guildCreate',
+  ];
+  dex.events.load('native', dex.options.events);
+
+  process.once('SIGINT', () => void shutdown(0));
+  process.once('SIGTERM', () => void shutdown(0));
+  process.on('unhandledRejection', (reason) => {
+    console.error('[FATAL] Unhandled Promise Rejection:', reason);
+    void shutdown(1);
+  });
+  process.on('uncaughtException', (error) => {
+    console.error('[FATAL] Uncaught Exception:', error);
+    void shutdown(1);
+  });
+
+  await DataBase.whenReady();
   await variables.init(dex, db);
   await collectibles.init(dex);
 
@@ -120,6 +127,7 @@ async function main() {
   // Load slash commands (bundled)
   initSlashCommands({ path: '', commands: getReq(get_botSlash()) }, dex);
 
+  await loadExtras(dex);
   api.init(dex);
 
   await dex.login(token);
@@ -129,5 +137,5 @@ async function main() {
 
 main().catch((err) => {
   console.error('Fatal initialization error:', err);
-  process.exit(1);
+  void shutdown(1);
 });

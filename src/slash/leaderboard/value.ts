@@ -4,6 +4,6 @@ export default SlashCommand('leaderboard.value', `
   $interactionReply[Loading $jsonVar[keywords;collectible.plural] value leaderboard...]
 
   $interactionUpdate[
-    $leaderboards[value;1]
+    $leaderboards[value]
   ]
 `);

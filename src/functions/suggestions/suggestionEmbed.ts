@@ -36,8 +36,7 @@ export default new ForgeFunction({
   $let[filter;$default[$replace[$env[filter];null;];open]]
   $let[page;$default[$replace[$env[page];null;];1]]
   $let[viewer;$authorID]
-  $let[raw;$getSuggestion[$get[id]]]
-  $jsonLoad[s;$get[raw]]
+  $jsonLoad[s;$getSuggestion[$get[id]]]
   $jsonLoad[fields;$env[s;fields]]
   $let[status;$env[s;status]]
   $let[votes;$env[s;voteCount]]
@@ -61,38 +60,26 @@ export default new ForgeFunction({
     ]
   ]
 
-  $jsonLoad[view;$js[
-    (async () => {
-      const NL = String.fromCharCode(10)
-      const tick = String.fromCharCode(96)
-      const kw = (k) => String(ctx.getKeyword(k) ?? '')
-      const s = JSON.parse(kw('raw') || '{}')
-      const f = s.fields || {}
-      const code = (v) => tick + String(v) + tick
-      const submitter = await ctx.client.users.fetch(String(s.submitterId)).catch(() => null)
-      const labels = { pending: '🕒 Pending', approved: '✅ Approved', denied: '❌ Denied', changes_requested: '✏️ Changes requested' }
-      const nation = s.type === 'nation'
-      const lines = new Array()
-      lines.push('- **Type:** ' + (nation ? kw('nationWord') : 'Feature / Bug'))
-      lines.push('- **Submitter:** ' + code(submitter && submitter.username ? submitter.username : 'unknown'))
-      lines.push('- **Status:** ' + Reflect.get(labels, s.status))
-      lines.push('- **Votes:** ' + s.voteCount)
-      if (nation) {
-        lines.push('- **Name:** ' + f.name + (f.short_name ? ' (' + f.short_name + ')' : ''))
-        lines.push('- **Class:** ' + code(f.class) + ' · **Spawn weight:** ' + code(f.rarity))
-        lines.push('- **Regime:** ' + code(f.regime) + ' · **Economy:** ' + code(String(f.economy || '').split('.png').join('')))
-        lines.push('- **Health / Attack:** ' + code(f.health) + ' / ' + code(f.attack))
-        lines.push('- **Ability:** **' + f.ability_name + '** · ' + f.ability_description)
-        lines.push('- **Catch names:** ' + code(f.catch_names))
-        if (f.translations) lines.push('- **Translations:** ' + code(f.translations))
-        lines.push('- **Artist:** ' + f.artist)
-      } else {
-        lines.push('- **Title:** ' + f.title)
-      }
-      if (f.staff_note) lines.push('- **Staff note:** ' + f.staff_note)
-      return JSON.stringify({ facts: lines.join(NL), description: nation ? '' : String(f.description || '') })
-    })()
-  ]]
+  $jsonLoad[labels;{"pending":"🕒 Pending","approved":"✅ Approved","denied":"❌ Denied","changes_requested":"✏️ Changes requested"}]
+  $let[nation;$checkCondition[$env[s;type]==nation]]
+  $arrayCreate[lines]
+  $!arrayPush[lines;- **Type:** $if[$get[nation];$get[nationWord];Feature / Bug]]
+  $!arrayPush[lines;- **Submitter:** \`$fetchUsername[$env[s;submitterId]]\`]
+  $!arrayPush[lines;- **Status:** $env[labels;$get[status]]]
+  $!arrayPush[lines;- **Votes:** $get[votes]]
+  $if[$get[nation];
+    $!arrayPush[lines;- **Name:** $env[fields;name]$if[$env[fields;short_name]!=; ($env[fields;short_name])]]
+    $!arrayPush[lines;- **Class:** \`$env[fields;class]\` · **Spawn weight:** \`$env[fields;rarity]\`]
+    $!arrayPush[lines;- **Regime:** \`$env[fields;regime]\` · **Economy:** \`$replace[$env[fields;economy];.png;]\`]
+    $!arrayPush[lines;- **Health / Attack:** \`$env[fields;health]\` / \`$env[fields;attack]\`]
+    $!arrayPush[lines;- **Ability:** **$env[fields;ability_name]** · $env[fields;ability_description]]
+    $!arrayPush[lines;- **Catch names:** \`$env[fields;catch_names]\`]
+    $if[$env[fields;translations]!=;$!arrayPush[lines;- **Translations:** \`$env[fields;translations]\`]]
+    $!arrayPush[lines;- **Artist:** $env[fields;artist]]
+  ;
+    $!arrayPush[lines;- **Title:** $env[fields;title]]
+  ]
+  $if[$env[fields;staff_note]!=;$!arrayPush[lines;- **Staff note:** $env[fields;staff_note]]]
 
   $let[spawnName;$env[fields;spawn_art]]
   $let[windowName;$env[fields;window_art]]
@@ -107,10 +94,10 @@ export default new ForgeFunction({
     $addContainer[
       $addTextDisplay[## Suggestion #$get[id]]
       $addSeparator
-      $addTextDisplay[$env[view;facts]]
-      $if[$env[view;description]!=;
+      $addTextDisplay[$arrayJoin[lines;$decodeURIComponent[%0A]]]
+      $if[$and[$get[nation]==false;$env[fields;description]!=];
         $addSeparator
-        $addTextDisplay[$env[view;description]]
+        $addTextDisplay[$env[fields;description]]
       ]
       $if[$or[$get[hasSpawn];$get[hasWindow]];
         $addMediaGallery[

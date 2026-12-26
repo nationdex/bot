@@ -5,12 +5,15 @@ const durations = auctionConfig.durations.map((d) => d.value).join(',');
 
 export default SlashCommand('auction.create', `
   $let[id;$replace[$option[$jsonVar[keywords;collectible.singular]];#;]]
+  $onlyIf[$getSpecial[$collectible[$get[id];special];bound]!=true;
+    $interactionReply[This event keeps the catch with its owner.]
+  ]
   $let[start;$round[$option[starting_bid]]]
   $let[minutes;$option[duration]]
   $let[buyout;$round[$default[$option[buyout];0]]]
   $jsonLoad[collectibles;$getUserData[$authorID;collectibleIDs]]
 
-  $onlyIf[$arrayIncludes[collectibles;$get[id]];
+  $onlyIf[$arrayIndexOf[collectibles;$get[id]]!=-1;
     $err[invalid_collectible;true]
   ]
   $onlyIf[$get[start]>0;
@@ -28,7 +31,7 @@ export default SlashCommand('auction.create', `
   $jsonLoad[keys;$jsonKeys[listed]]
   $arrayFilter[keys;key;$and[$env[listed;$env[key];seller]==$authorID;$env[listed;$env[key];ends]>$getTimestamp];mine]
   $let[active;$arrayLength[mine]]
-  $onlyIf[$get[active]<${auctionConfig.maxActivePerUser};
+  $onlyIf[$get[active]<$jsonVar[config;auction.maxActivePerUser;5];
     $err[auction_limit;true]
   ]
 

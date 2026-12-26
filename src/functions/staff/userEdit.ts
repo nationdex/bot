@@ -33,7 +33,10 @@ export default new ForgeFunction({
   $let[settings;$getUserVar[settings;$get[user]]]
   $let[stats;$getUserVar[userStats;$get[user]]]
   $let[auction;$getUserVar[auction;$get[user]]]
+  $let[specials;$getGlobalVar[specials]]
   $let[catalog;$getGlobalVar[collectiblesData]]
+  $let[editLock;$if[$or[$env[op]==editCatch;$env[op]==editNation];$mutex[acquire;inv:$get[user]];]]
+  $if[$and[$or[$env[op]==editCatch;$env[op]==editNation];$get[editLock]==];$return[{"status":409,"error":"Inventory busy."}]]
   $let[inventory;$getUserVar[userCollectibles;$get[user]]]
   $let[cardsDir;$jsonVar[config;paths.cards]]
   $let[plan;$js[(async () => {
@@ -265,10 +268,12 @@ export default new ForgeFunction({
         fieldEdited = true;
       }
 
+      const specials = JSON.parse(ctx.getKeyword('specials') || '{}') || {};
       let newSpecial = undefined;
       if (body.special !== undefined) {
         const s = String(body.special ?? '').trim();
-        newSpecial = s === 'null' || s === 'none' ? '' : s;
+        newSpecial = s === 'null' ? '' : s;
+        if (newSpecial && !Object.hasOwn(specials,newSpecial)) return err('Unknown special.');
         fieldEdited = true;
       }
 
@@ -308,6 +313,7 @@ export default new ForgeFunction({
 
       for (const row of rows) {
         const catchObj = JSON.parse(row.value) || {};
+        if (catchObj.locked) return err('Unlock the catch before editing.');
         const oldColId = String(catchObj.id);
         const nat = Reflect.get(collectibles, oldColId) || {};
 
@@ -326,7 +332,10 @@ export default new ForgeFunction({
         if (newAttackType !== undefined) catchObj.attack_type = newAttackType;
         if (newHealthType !== undefined) catchObj.health_type = newHealthType;
         if (newCard !== undefined) catchObj.card = newCard;
-        if (newSpecial !== undefined) catchObj.special = newSpecial;
+        if (newSpecial !== undefined) {
+          catchObj.special = newSpecial;
+          catchObj.card = (newSpecial ? Reflect.get(specials,newSpecial).card : nat.regime) + '.png';
+        }
         if (newTimestamp !== undefined) catchObj.timestamp = newTimestamp;
         if (newCaughtIn !== undefined) catchObj.caught_in = newCaughtIn;
 
@@ -387,6 +396,7 @@ export default new ForgeFunction({
   $jsonLoad[p;$get[plan]]
   $if[$env[p;status]!=200;
     $!mutex[release;user:$get[user];$get[locked]]
+    $if[$get[editLock]!=;$!mutex[release;inv:$get[user];$get[editLock]]]
     $return[$get[plan]]
   ]
   $if[$jsonHas[p;setVar];$setUserVar[$env[p;setVar];$env[p;data];$get[user]]]
@@ -400,7 +410,7 @@ export default new ForgeFunction({
     $!deleteVar[collectible;$env[p;remove]]
   ]
   $if[$jsonHas[p;updates];
-    $let[invLock;$mutex[acquire;inv:$get[user]]]
+    $let[invLock;$get[editLock]]
     $jsonLoad[items;$env[p;updates]]
     $arrayForEach[items;u;
       $setVar[collectible;$env[u;id];$env[u;data]]

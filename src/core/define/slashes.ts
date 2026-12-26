@@ -1,241 +1,110 @@
 import {
   ApplicationCommandOptionType,
   ApplicationCommandType,
+  type ApplicationCommandDataResolvable,
+  type RESTPostAPIApplicationCommandsJSONBody,
   Collection,
 } from 'discord.js';
 import { ApplicationCommand, ForgeClient, ForgeExtension } from '@tryforge/forgescript';
-import { slashes as slashesConfig, SlashCommandConfig } from '../../config/slash';
+import { slashes as slashesConfig, SlashCommandConfig, SlashSubcommandConfig } from '../../config/slash';
 import { withBlacklistGuard } from './blacklistGuard';
+
+type CommandTree = Collection<string, ApplicationCommand | CommandTree>;
+// ForgeScript's add() normally stores only a command's leaf name. Keep the
+// configured parent names so sibling subcommands can share a root.
+const parents = new WeakMap<ApplicationCommand, string[]>();
+type CommandManager = {
+  commands: CommandTree;
+  add(...values: unknown[]): void;
+};
 
 export interface SlashesOptions {
   path?: string;
-  commands?: any[];
+  commands?: unknown[];
 }
 
-let client: ForgeClient | null = null;
-let path = 'dist/slash';
-
-function registerSlashCommand(targetCollection: Collection<string, any>, cmd: any) {
-  if (!cmd) return;
-  if (Array.isArray(cmd)) {
-    for (const c of cmd) registerSlashCommand(targetCollection, c);
+function register(tree: CommandTree, value: unknown): void {
+  if (Array.isArray(value) || value instanceof Map) {
+    for (const item of value.values()) register(tree, item);
     return;
   }
-  const resolved = cmd instanceof ApplicationCommand ? cmd : (cmd.default ?? cmd);
-  if (!resolved) return;
-
-  const meta = (resolved as any)?.__meta;
-  if (!meta || !meta.root) {
-    if (resolved?.name) {
-      targetCollection.set(resolved.name, resolved);
-    }
+  if (!value || typeof value !== 'object') return;
+  if ('default' in value) return register(tree, value.default);
+  if (!(value instanceof ApplicationCommand)) {
+    if ('data' in value) register(tree, new ApplicationCommand(value as ConstructorParameters<typeof ApplicationCommand>[0]));
     return;
   }
 
-  const { parts, root, group, sub } = meta;
-
-  if (parts.length === 1) {
-    targetCollection.set(root.name, resolved);
-  } else if (parts.length === 2) {
-    if (!sub) return;
-    let rootCol = targetCollection.get(root.name);
-    if (!(rootCol instanceof Collection)) {
-      rootCol = new Collection();
-      targetCollection.set(root.name, rootCol);
-    }
-    rootCol.set(sub.name, resolved);
-  } else if (parts.length === 3) {
-    if (!group || !sub) return;
-    let rootCol = targetCollection.get(root.name);
-    if (!(rootCol instanceof Collection)) {
-      rootCol = new Collection();
-      targetCollection.set(root.name, rootCol);
-    }
-    let groupCol = rootCol.get(group.name);
-    if (!(groupCol instanceof Collection)) {
-      groupCol = new Collection();
-      rootCol.set(group.name, groupCol);
-    }
-    groupCol.set(sub.name, resolved);
+  for (const name of parents.get(value) ?? []) {
+    const entry = tree.get(name);
+    const children: CommandTree = entry instanceof Collection ? entry : new Collection();
+    tree.set(name, children);
+    tree = children;
   }
+  tree.set(value.name, value);
 }
 
-export function initSlashCommands(options: SlashesOptions = {}, instance: ForgeClient): void {
-  client = instance;
-  path = options.path !== undefined ? options.path : 'dist/slash';
+type Scope = Parameters<ApplicationCommand['mustRegisterAs']>[0];
 
-  const mgr = client.applicationCommands as any;
+function subcommands(tree: CommandTree, config: Record<string, SlashSubcommandConfig>, scope: Scope) {
+  return Object.values(config).flatMap(({ name, description, options }) => {
+    const cmd = tree.get(name);
+    if (!(cmd instanceof ApplicationCommand) || !cmd.mustRegisterAs(scope)) return [];
+    return [{ type: ApplicationCommandOptionType.Subcommand, name, description, options: options ?? [] }];
+  });
+}
 
-  // Intercept mgr.add so any commands added via client.applicationCommands.add() are registered hierarchically without overwriting subcommands
-  mgr.add = function (...values: any[]) {
-    for (const value of values) {
-      if (Array.isArray(value)) {
-        mgr.add(...value);
-      } else {
-        registerSlashCommand(mgr.commands, value);
-      }
-    }
-  };
-
-  const originalLoadOne = mgr.loadOne?.bind(mgr);
-  if (originalLoadOne) {
-    mgr.loadOne = function (reqPath: string) {
-      try {
-        return originalLoadOne(reqPath);
-      } catch (err: any) {
-        console.warn(`[WARN] [slashes] Failed to load command file '${reqPath}':`, err?.message ?? err);
-        return null;
-      }
-    };
-  }
-
-  const newCommands = new Collection<string, any>();
-
-  // If commands were already present in mgr.commands, extract and preserve them
-  if (mgr.commands && (mgr.commands instanceof Collection || mgr.commands instanceof Map)) {
-    const existing: any[] = [];
-    function extractExisting(val: any) {
-      if (!val) return;
-      if (val instanceof ApplicationCommand) {
-        existing.push(val);
-      } else if (val instanceof Collection || val instanceof Map) {
-        for (const item of val.values()) {
-          extractExisting(item);
-        }
-      }
-    }
-    extractExisting(mgr.commands);
-    for (const cmd of existing) {
-      registerSlashCommand(newCommands, cmd);
-    }
-  }
-
-  // Set mgr.commands to newCommands early
-  mgr.commands = newCommands;
-
-  // Load from options.commands if provided
-  if (options.commands && Array.isArray(options.commands)) {
-    for (const cmd of options.commands) {
-      registerSlashCommand(newCommands, cmd);
-    }
-  }
-
-  // Load from path if provided and not empty
-  if (path) {
-    try {
-      client.applicationCommands.load(path);
-      const loaded: any[] = [];
-      function extractLoaded(val: any) {
-        if (!val) return;
-        if (val instanceof ApplicationCommand) {
-          loaded.push(val);
-        } else if (val instanceof Collection || val instanceof Map) {
-          for (const item of val.values()) {
-            extractLoaded(item);
-          }
-        }
-      }
-      extractLoaded(newCommands);
-      for (const cmd of loaded) {
-        registerSlashCommand(newCommands, cmd);
-      }
-    } catch (err: any) {
-      console.warn(`[WARN] [slashes] Error while loading slash commands from '${path}':`, err?.message ?? err);
-    }
-  }
-
-
-  client.applicationCommands.toJSON = function (type: any = 0) {
-    const arr: any[] = [];
-
-    for (const rootCfg of Object.values(slashesConfig)) {
-      if (typeof rootCfg === 'function') continue;
-      const root = rootCfg as SlashCommandConfig;
-      const loadedValue = (client!.applicationCommands as any).commands.get(root.name);
-      if (!loadedValue) continue;
-
-      if (loadedValue instanceof ApplicationCommand) {
-        if (!loadedValue.mustRegisterAs(type)) continue;
-        arr.push({
-          type: ApplicationCommandType.ChatInput,
-          name: root.name,
-          description: root.description,
-          options: root.options ?? [],
-          integration_types: root.integration_types,
-          contexts: root.contexts,
-          default_member_permissions: root.default_member_permissions,
+function serialize(tree: CommandTree, scope: Scope): ApplicationCommandDataResolvable[] {
+  const commands: ApplicationCommandDataResolvable[] = [];
+  for (const root of Object.values(slashesConfig) as SlashCommandConfig[]) {
+    const entry = tree.get(root.name);
+    if (!entry) continue;
+    const options: unknown[] = [...(root.options ?? [])];
+    if (entry instanceof ApplicationCommand) {
+      if (!entry.mustRegisterAs(scope)) continue;
+    } else {
+      if (root.type !== undefined && root.type !== scope) continue;
+      for (const group of Object.values(root.subcommandGroups ?? {})) {
+        const children = entry.get(group.name);
+        if (!(children instanceof Collection)) continue;
+        const items = subcommands(children, group.subcommands, scope);
+        if (items.length) options.push({
+          type: ApplicationCommandOptionType.SubcommandGroup,
+          name: group.name,
+          description: group.description,
+          options: items,
         });
-      } else if (loadedValue instanceof Collection) {
-        if (root.type !== undefined && root.type !== type) continue;
-
-        const options: any[] = [];
-
-        if (root.options && root.options.length > 0) {
-          options.push(...root.options);
-        }
-
-        if (root.subcommandGroups) {
-          for (const group of Object.values(root.subcommandGroups) as any[]) {
-            const groupCol = loadedValue.get(group.name);
-            const groupSubOptions: any[] = [];
-
-            if (group.subcommands) {
-              for (const sub of Object.values(group.subcommands) as any[]) {
-                const subCmd = groupCol instanceof Collection ? groupCol.get(sub.name) : undefined;
-                if (!subCmd || !(subCmd instanceof ApplicationCommand)) continue;
-                if (!subCmd.mustRegisterAs(type)) continue;
-
-                groupSubOptions.push({
-                  type: ApplicationCommandOptionType.Subcommand,
-                  name: sub.name,
-                  description: sub.description,
-                  options: sub.options ?? [],
-                });
-              }
-            }
-
-            if (groupSubOptions.length > 0) {
-              options.push({
-                type: ApplicationCommandOptionType.SubcommandGroup,
-                name: group.name,
-                description: group.description,
-                options: groupSubOptions,
-              });
-            }
-          }
-        }
-
-        if (root.subcommands) {
-          for (const sub of Object.values(root.subcommands) as any[]) {
-            const subCmd = loadedValue.get(sub.name);
-            if (!subCmd || !(subCmd instanceof ApplicationCommand)) continue;
-            if (!subCmd.mustRegisterAs(type)) continue;
-
-            options.push({
-              type: ApplicationCommandOptionType.Subcommand,
-              name: sub.name,
-              description: sub.description,
-              options: sub.options ?? [],
-            });
-          }
-        }
-
-        if (options.length > 0) {
-          arr.push({
-            type: ApplicationCommandType.ChatInput,
-            name: root.name,
-            description: root.description,
-            options,
-            integration_types: root.integration_types,
-            contexts: root.contexts,
-            default_member_permissions: root.default_member_permissions,
-          });
-        }
       }
+      options.push(...subcommands(entry, root.subcommands ?? {}, scope));
+      if (!options.length) continue;
     }
+    commands.push({
+      type: ApplicationCommandType.ChatInput,
+      name: root.name,
+      description: root.description,
+      options,
+      integration_types: root.integration_types,
+      contexts: root.contexts,
+      default_member_permissions: root.default_member_permissions,
+    } as ApplicationCommandDataResolvable);
+  }
+  return commands;
+}
 
-    return arr;
-  };
+export function initSlashCommands(options: SlashesOptions = {}, client: ForgeClient): void {
+  const manager = client.applicationCommands as unknown as CommandManager;
+  const path = options.path ?? 'dist/slash';
+  const tree: CommandTree = new Collection();
+  register(tree, manager.commands);
+  register(tree, options.commands);
+  if (path) {
+    // ForgeScript clears its collection on load. Merge the loaded commands last.
+    client.applicationCommands.load(path);
+    register(tree, manager.commands);
+  }
+  manager.commands = tree;
+  manager.add = (...values) => register(manager.commands, values);
+  client.applicationCommands.toJSON = (scope = 0) => serialize(manager.commands, scope);
 }
 
 export class Slashes extends ForgeExtension {
@@ -258,97 +127,52 @@ export const slashes = new Slashes();
 
 export function SlashCommand(
   pathKey: string,
-  codeOrOptions: string | { code?: string; [key: string]: any }
-): ApplicationCommand {
+  codeOrOptions: string | { code?: string; [key: string]: unknown }
+): ApplicationCommand | null {
   try {
     const parts = pathKey.split('.');
     const rootKey = parts[0];
-    const root = (slashesConfig as any)[rootKey];
+    const root = (slashesConfig as Record<string, SlashCommandConfig>)[rootKey];
 
     if (!root) {
       console.warn(`[WARN] [slashes] Root command '${rootKey}' not found in slash.ts. Skipping command '${pathKey}'.`);
-      return null as any;
+      return null;
     }
 
-    let data: any;
-    const independent = root.independent ?? false;
-    let sub: any = undefined;
-    let group: any = undefined;
-
-    if (parts.length === 1) {
-      data = {
-        type: ApplicationCommandType.ChatInput,
-        name: root.name,
-        description: root.description,
-        options: root.options,
-        integration_types: root.integration_types,
-        contexts: root.contexts,
-        default_member_permissions: root.default_member_permissions,
-      };
-    } else if (parts.length === 2) {
-      const subKey = parts[1];
-      sub = root.subcommands?.[subKey];
-      if (!sub) {
-        console.warn(`[WARN] [slashes] Subcommand '${subKey}' not found under '${rootKey}' in slash.ts. Skipping command '${pathKey}'.`);
-        return null as any;
-      }
-      data = {
-        type: ApplicationCommandType.ChatInput,
-        name: sub.name,
-        description: sub.description,
-        options: sub.options,
-        integration_types: sub.integration_types ?? root.integration_types,
-        contexts: sub.contexts ?? root.contexts,
-      };
-    } else if (parts.length === 3) {
-      const groupKey = parts[1];
-      const subKey = parts[2];
-      group = root.subcommandGroups?.[groupKey];
-      sub = group?.subcommands?.[subKey];
-      if (!sub) {
-        console.warn(`[WARN] [slashes] Subcommand '${subKey}' in group '${groupKey}' not found under '${rootKey}' in slash.ts. Skipping command '${pathKey}'.`);
-        return null as any;
-      }
-      data = {
-        type: ApplicationCommandType.ChatInput,
-        name: sub.name,
-        description: sub.description,
-        options: sub.options,
-        integration_types: sub.integration_types ?? root.integration_types,
-        contexts: sub.contexts ?? root.contexts,
-      };
-    } else {
-      console.warn(`[WARN] [slashes] Invalid pathKey '${pathKey}' with ${parts.length} levels. Skipping command.`);
-      return null as any;
+    const group = parts.length === 3 ? root.subcommandGroups?.[parts[1]] : undefined;
+    const leaf = parts.length === 1 ? root
+      : parts.length === 2 ? root.subcommands?.[parts[1]]
+      : group?.subcommands[parts[2]];
+    if (!leaf) {
+      console.warn(`[WARN] [slashes] Unknown command '${pathKey}'. Skipping.`);
+      return null;
     }
+    const data = {
+      type: ApplicationCommandType.ChatInput,
+      name: leaf.name,
+      description: leaf.description,
+      options: leaf.options,
+      integration_types: leaf.integration_types ?? root.integration_types,
+      contexts: leaf.contexts ?? root.contexts,
+      ...(leaf === root ? { default_member_permissions: root.default_member_permissions } : {}),
+    };
 
     const options = typeof codeOrOptions === 'string' ? { code: codeOrOptions } : codeOrOptions;
 
     const appCmd = new ApplicationCommand({
       ...options,
-      data,
-      independent,
+      data: data as RESTPostAPIApplicationCommandsJSONBody,
+      independent: root.independent ?? false,
       type: root.type,
       code: withBlacklistGuard(options.code ?? '', 'reply'),
     });
 
-    (appCmd as any).__meta = {
-      pathKey,
-      parts,
-      rootKey,
-      root,
-      groupKey: parts.length === 3 ? parts[1] : undefined,
-      group,
-      subKey: parts.length >= 2 ? parts[parts.length - 1] : undefined,
-      sub,
-    };
-
+    if (parts.length > 1) parents.set(appCmd, group ? [root.name, group.name] : [root.name]);
     return appCmd;
-  } catch (err: any) {
-    console.warn(`[WARN] [slashes] Error initializing command '${pathKey}':`, err?.message ?? err);
-    return null as any;
+  } catch (err) {
+    console.warn(`[WARN] [slashes] Error initializing command '${pathKey}':`, err instanceof Error ? err.message : err);
+    return null;
   }
 }
 
 export const slashCommand = SlashCommand;
-

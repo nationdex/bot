@@ -9,8 +9,7 @@ export default SlashCommand('rarity.info', `
   $let[cleanInput;$trim[$replace[$get[rawInput];#;]]]
   $let[lowerInput;$toLowerCase[$get[cleanInput]]]
 
-  $jsonLoad[sorted;$sortData[$collectiblesData[collectibles];rarity;desc]]
-  $jsonLoad[ids;$jsonKeys[sorted]]
+  $jsonLoad[ids;$rankedIDs[$collectiblesData[collectibles];rarity;desc]]
 
   $let[colID;]
 

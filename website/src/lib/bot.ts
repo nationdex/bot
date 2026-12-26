@@ -1,24 +1,11 @@
 export const bot = {
   name: 'Nationdex',
-  version: '1.0.0',
-  description:
-    'Collect nations on Discord and enjoy the OG environment through one of the oldest Ballsdex-like bots in existence!',
   collectible: {
     singular: 'nation',
     plural: 'nations',
   },
   prefixes: ['n.'],
-  color: '#003297ff',
   rarityClasses: ['common', 'uncommon', 'rare', 'mythic', 'legendary'] as const,
-  vars: {
-    userInventory: 'nations',
-    globalCatalog: 'nationsData',
-    caughtInstance: 'nation',
-    spawnConfig: 'spawnConfig',
-    settings: 'settings',
-    auctionHouse: 'auctionHouse',
-    specials: 'specials',
-  },
 } as const;
 
 export type RarityClass = (typeof bot.rarityClasses)[number];
@@ -48,8 +35,8 @@ export function formatRarity(rarity: RarityClass): string {
 }
 
 export const cardCategories = [
-  { id: 'regimes', label: 'Regimes', description: '' },
-  { id: 'specials', label: 'Specials', description: '' },
+  { id: 'regimes', label: 'Regimes' },
+  { id: 'specials', label: 'Specials' },
 ] as const;
 
 export type CardCategoryId = (typeof cardCategories)[number]['id'];

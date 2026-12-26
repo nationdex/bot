@@ -53,19 +53,9 @@ export default command('interaction.pages', `
     ]
     
     $elseIf[$get[type]==rarity;
-      $let[type;$arrayAt[cid;4]]
       $let[class;$arrayAt[cid;5]]
       $let[sortType;$arrayAt[cid;6]]
-      $interactionUpdate[$rarityList[$get[type];$get[class];$get[sortType];$get[page]]]
-    ]
-
-    $elseIf[$get[type]==lb;
-      $let[lbType;$arrayAt[cid;4]]
-      $let[class;$arrayAt[cid;5]]
-      $deferUpdate
-      $!editMessage[$channelID;$messageID;
-        $leaderboards[$get[lbType];$get[page];$get[class]]
-      ]
+      $interactionUpdate[$rarityList[$get[class];$get[sortType];$get[page]]]
     ]
   ]
 `);

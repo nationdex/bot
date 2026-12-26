@@ -28,7 +28,7 @@ export default new ForgeFunction({
   $let[ctbl;$env[collectibleID]]
   $let[data;$env[data]]
   $let[id;$randomString[7;0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ]]
-  
+
   $let[invLock;$mutex[acquire;inv:$get[user]]]
   $jsonLoad[userData;$getUserVar[userCollectibles;$get[user]]]
   $jsonLoad[unique;$env[userData;unique]]
@@ -37,13 +37,13 @@ export default new ForgeFunction({
   $!jsonSet[userData;$collectibleInfo[$get[ctbl];class];$sum[$env[userData;$collectibleInfo[$get[ctbl];class]];1]]
   $!jsonSet[userData;total;$sum[$env[userData;total];1]]
   $!jsonSet[userData;total_value;$sum[$env[userData;total_value];$collectibleInfo[$get[ctbl];weight]]]
-  $if[$arrayIncludes[unique;$get[ctbl]]==false;
+  $if[$arrayIndexOf[unique;$get[ctbl]]==-1;
     $!jsonSet[userData;unique;$arrayLength[unique];$get[ctbl]]
   ]
   $setUserVar[userCollectibles;$env[userData];$get[user]]
   $setVar[collectible;$get[id];$env[data]]
   $!mutex[release;inv:$get[user];$get[invLock]]
-  
+
   $let[catLock;$mutex[acquire;catalog]]
   $jsonLoad[data;$getGlobalVar[collectiblesData]]
   $!jsonSet[data;total_caught;$sum[$env[data;total_caught];1]]

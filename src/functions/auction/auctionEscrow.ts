@@ -25,7 +25,7 @@ export default new ForgeFunction({
   $jsonLoad[data;$getUserVar[userCollectibles;$get[user]]]
   $jsonLoad[userCollectibles;$env[data;collectibleIDs]]
   $jsonLoad[uniques;$env[data;unique]]
-  $if[$arrayIncludes[userCollectibles;$get[id]]==false;
+  $if[$or[$arrayIndexOf[userCollectibles;$get[id]]==-1;$collectible[$get[id];locked]==true];
     $!mutex[release;inv:$get[user];$get[invLock]]
     $return[false]
   ]

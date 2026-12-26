@@ -25,12 +25,12 @@ export default new ForgeFunction({
   $jsonLoad[data;$getUserVar[userCollectibles;$get[user]]]
   $jsonLoad[userCollectibles;$env[data;collectibleIDs]]
   $jsonLoad[uniques;$env[data;unique]]
-  $if[$arrayIncludes[userCollectibles;$get[id]];
+  $if[$arrayIndexOf[userCollectibles;$get[id]]!=-1;
     $!mutex[release;inv:$get[user];$get[invLock]]
     $return[false]
   ]
   $!jsonSet[data;collectibleIDs;$arrayLength[userCollectibles];"$get[id]"]
-  $if[$arrayIncludes[uniques;$get[colID]]==false;
+  $if[$arrayIndexOf[uniques;$get[colID]]==-1;
     $!jsonSet[data;unique;$arrayLength[uniques];$get[colID]]
   ]
   $!jsonSet[data;total;$sum[$env[data;total];1]]

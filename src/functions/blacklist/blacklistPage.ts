@@ -25,36 +25,45 @@ export default new ForgeFunction({
   ],
   code: `
   $jsonLoad[rows;$searchDB[blacklist]]
-  $return[$js[(async () => {
-    const type = ctx.getEnvironmentKey('type') === 'guild' ? 'guild' : 'user';
-    const size = parseInt(String(ctx.getEnvironmentKey('size')), 10) || 10;
-    const entries = ctx.getEnvironmentKey('rows').filter((r) => r.type === type).map((r) => Object.assign({ id: r.id }, JSON.parse(r.value || 'null') || {})).filter((e) => Number(e.timestamp) > 0).sort((a, b) => b.timestamp - a.timestamp);
-    const pages = Math.max(1, Math.ceil(entries.length / size));
-    const page = Math.min(Math.max(1, Math.floor(Number(ctx.getEnvironmentKey('page'))) || 1), pages);
-    const nl = String.fromCharCode(10);
-    const tick = String.fromCharCode(96);
-    const code = (v) => tick + v + tick;
-    const oneLine = (text, max) => {
-      const flat = String(text || 'None').split(String.fromCharCode(10)).join(' ').split(' ').filter((p) => p.length).join(' ') || 'None';
-      return flat.length > max ? flat.slice(0, max - 3) + '...' : flat;
-    };
-    const name = async (id) => {
-      const u = await ctx.client.users.fetch(id).catch(() => null);
-      return u && u.username ? u.username : 'unknown';
-    };
-    const items = await Promise.all(entries.slice((page - 1) * size, page * size).map(async (e) => {
-      const target = type === 'user' ? await name(e.id) : '';
-      const label = type === 'user' ? target : (ctx.client.guilds.cache.get(e.id)?.name ?? '');
-      const subject = type === 'user' ? code(target) : code(e.id);
-      return {
-        id: e.id,
-        line: '- ' + subject + (type === 'guild' && label ? ' ' + oneLine(label, 40) : '') + ' · ' + oneLine(e.reason, 80) + ' · by ' + code(await name(e.moderator)) + ' · <t:' + Math.floor(e.timestamp / 1000) + ':R>',
-        label: oneLine(label || e.id, 100),
-        description: oneLine((label ? e.id + ' · ' : '') + (e.reason || 'None'), 100),
-      };
-    }));
-    const body = items.length ? items.map((i) => i.line).join(nl) : '- No blacklisted ' + (type === 'user' ? 'users' : 'servers') + '.';
-    return JSON.stringify({ type: type, page: page, pages: pages, total: entries.length, body: body, items: items });
-  })()]]
+  $let[type;$if[$env[type]==guild;guild;user]]
+  $let[size;$if[$isInteger[$env[size]];$min[25;$max[1;$env[size]]];10]]
+  $let[users;0]
+  $let[guilds;0]
+  $jsonLoad[entries;{}]
+  $arrayForEach[rows;row;
+    $jsonLoad[entry;$default[$env[row;value];{}]]
+    $if[$default[$env[entry;timestamp];0]>0;
+      $if[$env[row;type]==guild;$let[guilds;$sum[$get[guilds];1]]]
+      $if[$env[row;type]==user;$let[users;$sum[$get[users];1]]]
+      $if[$env[row;type]==$get[type];$!jsonSet[entries;$env[row;id];$env[entry]]]
+    ]
+  ]
+  $jsonLoad[ids;$rankedIDs[$env[entries];timestamp;desc]]
+  $let[total;$arrayLength[ids]]
+  $let[pages;$max[1;$ceil[$divide[$get[total];$get[size]]]]]
+  $let[page;$if[$isInteger[$env[page]];$max[1;$min[$env[page];$get[pages]]];1]]
+  $let[end;$multi[$get[size];$get[page]]]
+  $arraySlice[ids;visible;$sub[$get[end];$get[size]];$get[end]]
+  $arrayCreate[lines]
+  $arrayMap[visible;id;
+    $jsonLoad[e;$env[entries;$env[id]]]
+    $let[label;$if[$get[type]==user;$fetchUsername[$env[id]];$if[$guildExists[$env[id]];$guildName[$env[id]];]]]
+    $let[subject;$if[$get[type]==user;\`$get[label]\`;\`$env[id]\`$if[$get[label]!=; $cropText[$get[label];0;37;...]]]]
+    $let[reason;$default[$trim[$replaceRegex[$env[e;reason];\\\\s+;g; ]];None]]
+    $!arrayPush[lines;- $get[subject] · $cropText[$get[reason];0;77;...] · by \`$fetchUsername[$env[e;moderator]]\` · <t:$floor[$divide[$env[e;timestamp];1000]]:R>]
+    $arrayCreate[idPair]
+    $arrayCreate[labelPair]
+    $arrayCreate[descPair]
+    $!arrayPush[idPair;id;$env[id]]
+    $!arrayPush[labelPair;label;$cropText[$default[$get[label];$env[id]];0;97;...]]
+    $!arrayPush[descPair;description;$cropText[$if[$get[label]!=;$env[id] · ]$get[reason];0;97;...]]
+    $arrayCreate[fields]
+    $!arrayPushJSON[fields;$env[idPair];$env[labelPair];$env[descPair]]
+    $return[$jsonFromEntries[fields]]
+  ;items]
+  $jsonLoad[pg;{"type":"$get[type]","page":$get[page],"pages":$get[pages],"total":$get[total],"users":$get[users],"guilds":$get[guilds]}]
+  $!jsonSet[pg;items;$env[items]]
+  $!jsonSet[pg;body;$if[$get[total]>0;$arrayJoin[lines;$decodeURIComponent[%0A]];- No blacklisted $if[$get[type]==guild;servers;users].]]
+  $return[$env[pg]]
   `,
 });

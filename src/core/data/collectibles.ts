@@ -1,3 +1,6 @@
+import { acquireDatabase } from '../databaseAccess';
+import { DataBase } from '@nationdex/db/database';
+import { EventEmitter } from 'node:events';
 import fs from 'fs';
 import path from 'path';
 import { REST, Routes } from 'discord.js';
@@ -37,25 +40,25 @@ export async function fetchApplicationEmojis(token?: string): Promise<Set<string
 
   try {
     const rest = new REST({ version: '10' }).setToken(authToken);
-    const app: any = await rest.get(Routes.currentApplication());
+    const app = await rest.get(Routes.currentApplication()) as { id?: string };
     if (!app?.id) return null;
 
-    const res: any = await rest.get(Routes.applicationEmojis(app.id));
-    const emojis: any[] = Array.isArray(res) ? res : res?.items || [];
+    const res = await rest.get(Routes.applicationEmojis(app.id)) as unknown[] | { items?: unknown[] };
+    const emojis: unknown[] = Array.isArray(res) ? res : res?.items || [];
     const homeGuild = process.env.HOME_GUILD_ID;
     if (homeGuild) {
-      const guildEmojis: any = await rest.get(Routes.guildEmojis(homeGuild)).catch(() => []);
+      const guildEmojis = await rest.get(Routes.guildEmojis(homeGuild)).catch(() => []);
       if (Array.isArray(guildEmojis)) emojis.push(...guildEmojis);
     }
 
     const emojiSet = new Set<string>();
     for (const em of emojis) {
       if (typeof em === 'string') emojiSet.add(em);
-      else if (em?.id) emojiSet.add(String(em.id));
+      else if (em && typeof em === 'object' && 'id' in em && em.id) emojiSet.add(String(em.id));
     }
     return emojiSet;
-  } catch (err: any) {
-    console.warn(`[WARN] [validateCollectibles] Could not fetch emojis from Discord API: ${err?.message ?? err}`);
+  } catch (err) {
+    console.warn(`[WARN] [validateCollectibles] Could not fetch emojis from Discord API: ${err instanceof Error ? err.message : err}`);
     return null;
   }
 }
@@ -82,7 +85,7 @@ export function validateCollectibles(options?: ValidateCollectiblesOptions): Val
     }
   }
 
-  const configPaths = (variables as any)?.config?.paths || {};
+  const configPaths: Record<string, unknown> = variables.config?.paths ?? {};
   const requiredPathKeys = ['spawn_art', 'window_art', 'icons', 'cards'];
   const resolvedPaths: Record<string, string> = {};
 
@@ -111,15 +114,15 @@ export function validateCollectibles(options?: ValidateCollectiblesOptions): Val
   let totalAliases = 0;
   let totalEmojis = 0;
   let validCollectibles = 0;
-  let totalCollectibles = 0;
 
-  let data: any = (variables as any)?.collectiblesData;
+
+  let data: unknown = variables.collectiblesData;
 
   if (typeof data === 'string') {
     try {
       data = JSON.parse(data);
-    } catch (err: any) {
-      errors.push(`Failed to parse collectiblesData: ${err.message}`);
+    } catch (err) {
+      errors.push(`Failed to parse collectiblesData: ${err instanceof Error ? err.message : err}`);
       return {
         success: false,
         totalCollectibles: 0,
@@ -131,9 +134,9 @@ export function validateCollectibles(options?: ValidateCollectiblesOptions): Val
     }
   }
 
-  const collectibles = data?.collectibles || {};
+  const collectibles = (data as { collectibles?: Record<string, Record<string, unknown>> })?.collectibles ?? {};
   const collectibleKeys = Object.keys(collectibles);
-  totalCollectibles = collectibleKeys.length;
+  const totalCollectibles = collectibleKeys.length;
 
   if (totalCollectibles === 0) {
     warnings.push('collectiblesData has 0 collectibles loaded.');
@@ -193,7 +196,7 @@ export function validateCollectibles(options?: ValidateCollectiblesOptions): Val
       }
     }
 
-    if (!col.wild_card) {
+    if (typeof col.wild_card !== 'string' || !col.wild_card) {
       errors.push(`[${id}] Missing 'wild_card' image filename specification`);
       isItemValid = false;
     } else if (fs.existsSync(spawnArtDir)) {
@@ -210,7 +213,7 @@ export function validateCollectibles(options?: ValidateCollectiblesOptions): Val
       }
     }
 
-    if (!col.collection_card) {
+    if (typeof col.collection_card !== 'string' || !col.collection_card) {
       warnings.push(`[${id}] Missing 'collection_card' image filename specification`);
     } else if (fs.existsSync(windowArtDir)) {
       const windowArtPath = path.join(windowArtDir, col.collection_card);
@@ -344,26 +347,21 @@ export class Collectibles extends ForgeExtension {
 export const collectibles = new Collectibles();
 
 export async function runCliValidation(): Promise<ValidationReport> {
-  const { DataBase } = require('@nationdex/db/dist/util/database');
-  const { TypedEmitter } = require('tiny-typed-emitter');
-
-  const emitter = new TypedEmitter();
-  const db = new DataBase(emitter, {
-    folder: './database',
-  });
-
-  await db.init();
-  await syncVariables();
-
-  const report = await initCollectibles();
-
+  const folder = process.env.DATABASE_FOLDER || './database';
+  if (!fs.existsSync(path.join(folder, 'PG_VERSION'))) throw new Error('No database found for validation.');
+  const release = await acquireDatabase(folder);
   try {
-    if (typeof DataBase.pg?.close === 'function') {
-      await DataBase.pg.close();
+    const db = new DataBase(new EventEmitter(), { folder });
+    await db.init();
+    try {
+      if (!(await syncVariables())) throw new Error('Could not load variables for validation.');
+      return await initCollectibles();
+    } finally {
+      await DataBase.close();
     }
-  } catch {}
-
-  return report;
+  } finally {
+    release();
+  }
 }
 
 if (require.main === module) {
