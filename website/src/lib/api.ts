@@ -589,7 +589,7 @@ export async function fetchGuildConfigs(): Promise<GuildConfigEntry[] | null> {
       parsed = item.value as Record<string, unknown>;
     }
 
-    const spawnChannel = String(parsed.channel ?? parsed.config_channel ?? 'Not configured');
+    const spawnChannel = String(parsed.config_channel || parsed.channel || 'Not configured');
     const status = String(parsed.status ?? 'enabled').toLowerCase();
     const enabled = status === 'enabled' || status === 'true' || status === 'active';
 
@@ -1088,50 +1088,6 @@ async function fetchUserBalance(userId: string): Promise<number> {
   return isNaN(num) ? 0 : num;
 }
 
-async function fetchNationCatch(catchId: string): Promise<Record<string, unknown> | null> {
-  const cacheKey = `catch_${catchId}`;
-  const cached = getCache<Record<string, unknown>>(cacheKey);
-  if (cached && (cached.attack !== undefined || cached.health !== undefined)) {
-    return cached;
-  }
-
-  const raw = await apiFetch<unknown>(
-    `/api/bot/search_db/collectible?id=${encodeURIComponent(catchId)}`,
-    undefined,
-    1,
-    8000,
-  );
-  if (!raw) return null;
-  let record: Record<string, unknown> | null = null;
-  if (Array.isArray(raw) && raw.length > 0 && typeof raw[0] === 'object') {
-    record = raw[0] as Record<string, unknown>;
-  } else if (typeof raw === 'object' && raw !== null) {
-    const obj = raw as Record<string, unknown>;
-    if (Array.isArray(obj.results) && obj.results.length > 0) {
-      record = obj.results[0] as Record<string, unknown>;
-    } else if (Array.isArray(obj.value) && obj.value.length > 0) {
-      record = obj.value[0] as Record<string, unknown>;
-    } else {
-      record = obj;
-    }
-  }
-  if (!record) return null;
-  let parsed: Record<string, unknown> = record;
-  if (typeof record.value === 'string') {
-    try {
-      parsed = JSON.parse(record.value) as Record<string, unknown>;
-    } catch {
-      parsed = record;
-    }
-  } else if (typeof record.value === 'object' && record.value !== null) {
-    parsed = record.value as Record<string, unknown>;
-  }
-  if (parsed.attack !== undefined || parsed.health !== undefined || parsed.id) {
-    setCache(cacheKey, parsed);
-  }
-  return parsed;
-}
-
 async function fetchAuctionHouse(): Promise<Record<string, Record<string, unknown>>> {
   const cacheKey = 'auction_house';
   const cached = getCache<Record<string, Record<string, unknown>>>(cacheKey);
@@ -1185,36 +1141,27 @@ export async function fetchUserDetail(id: string): Promise<UserDetailData | null
         ? (rawCollectibles.nations as string[])
         : [];
 
-  const uniqueList: string[] = Array.isArray(rawCollectibles.unique) ? (rawCollectibles.unique as string[]) : [];
-
-  const catches: UserCatchItem[] = await Promise.all(
-    collectibleIds.map(async (catchId, idx) => {
-      try {
-        const nationData = await fetchNationCatch(catchId);
-        const nationId = String(nationData?.id ?? nationData?.nation ?? uniqueList[idx] ?? uniqueList[0] ?? '');
-        return {
-          catch: catchId,
-          id: nationId,
-          name: nationId ? `Nation #${nationId}` : `#${catchId}`,
-          attack: nationData?.attack !== undefined && nationData.attack !== '' ? Number(nationData.attack) : undefined,
-          health: nationData?.health !== undefined && nationData.health !== '' ? Number(nationData.health) : undefined,
-          attackType: nationData?.attack_type ? String(nationData.attack_type) : undefined,
-          healthType: nationData?.health_type ? String(nationData.health_type) : undefined,
-          caughtAt: nationData?.timestamp
-            ? !isNaN(Number(nationData.timestamp))
-              ? new Date(Number(nationData.timestamp)).toLocaleDateString()
-              : String(nationData.timestamp)
-            : undefined,
-        };
-      } catch {
-        return {
-          catch: catchId,
-          id: uniqueList[idx] ?? '',
-          name: `#${catchId}`,
-        };
-      }
-    }),
-  );
+  const details = (data.catches ?? {}) as Record<string, Record<string, unknown> | undefined>;
+  const catches: UserCatchItem[] = collectibleIds.map((catchId) => {
+    const item = details[catchId];
+    const nationId = String(item?.id ?? '');
+    const stat = (value: unknown) => (value !== undefined && value !== '' ? Number(value) : undefined);
+    const caught = Number(item?.timestamp);
+    return {
+      catch: catchId,
+      id: nationId,
+      name: nationId ? `Nation #${nationId}` : `#${catchId}`,
+      attack: stat(item?.attack),
+      health: stat(item?.health),
+      attackType: item?.attack_type ? String(item.attack_type) : undefined,
+      healthType: item?.health_type ? String(item.health_type) : undefined,
+      caughtAt: item?.timestamp
+        ? isNaN(caught)
+          ? String(item.timestamp)
+          : new Date(caught).toLocaleDateString()
+        : undefined,
+    };
+  });
 
   const [directAuction, resolvedBalance] = await Promise.all([
     fetchUserAuction(id),

@@ -58,6 +58,7 @@ async function startSession(req: Request, userId: number): Promise<Response> {
 const attemptWindow = 60_000;
 const attempts = new Map<string, { count: number; expires: number }>();
 let credentialRequests = 0;
+let unknownAccountHash: Promise<string> | undefined;
 
 function allowAuthAttempt(key: string): boolean {
   const now = Date.now();
@@ -113,7 +114,10 @@ async function passwordAuth(req: Request, path: string, clientIp: string): Promi
       const first = (await getPanelUsers())[0];
       if (first) target = await getPanelUserByUsername(first.username);
     }
-    if (!target || !(await verifyPassword(password, target.password_hash))) {
+    // Unknown accounts cost the same time as known ones, so response time does not reveal which names exist.
+    unknownAccountHash ??= hashPassword(randomBytes(32).toString('hex'));
+    const matches = await verifyPassword(password, target?.password_hash ?? (await unknownAccountHash));
+    if (!target || !matches) {
       return json({ ok: false, error: 'Invalid username or password.' }, 401);
     }
     return await startSession(req, target.id);

@@ -33,6 +33,7 @@ export default new ForgeFunction({
     ]
   ]
   $let[lock;$mutex[acquire;catalog]]
+  $if[$get[lock]==;$return[{"status":409,"error":"Catalog busy."}]]
   $let[catalog;$getGlobalVar[collectiblesData]]
   $let[specials;$getGlobalVar[specials]]
   $if[$or[$env[op]==cardAddSpecial;$env[op]==cardEdit];
@@ -131,7 +132,7 @@ export default new ForgeFunction({
       return found;
     };
     const nameTaken = (name, own) => Object.keys(collectibles).some((k) => k !== own && String(Reflect.get(collectibles, k).name || '').toLowerCase() === name.toLowerCase());
-    const nation = Reflect.get(collectibles, id);
+    const nation = Object.hasOwn(collectibles, id) ? Reflect.get(collectibles, id) : undefined;
     const plainName = (n) => n.length > 0 && n.length <= 80 && !n.includes('/') && !n.includes(String.fromCharCode(92)) && !n.startsWith('.') && !n.includes('..');
     const artExists = (dir, n) => plainName(n) && fs.existsSync(path.join(dir, n));
     const artKeys = new Array('wild_card', 'collection_card');
@@ -153,12 +154,17 @@ export default new ForgeFunction({
         if (r.error) return err(400, r.error);
         Reflect.set(values, key, r.value);
       }
+      for (const key of new Array('short_name', 'credits', 'capacity_name', 'capacity_description', 'translations')) {
+        const r = coerce(key, Reflect.get(body, key));
+        if (r.error) return err(400, r.error);
+        Reflect.set(values, key, r.value);
+      }
       const cls = String(body.class ?? '');
       if (!classes.includes(cls)) return err(400, 'Unknown category: ' + cls);
       if (nameTaken(values.name, '')) return err(400, 'A nation named ' + values.name + ' already exists.');
-      const lower = values.name.toLowerCase();
-      const catchList = Array.isArray(body.catch_names) ? body.catch_names.map((x) => String(x).trim().toLowerCase()).filter(Boolean) : (Array.isArray(body.catching_names) ? body.catching_names.map((x) => String(x).trim().toLowerCase()).filter(Boolean) : new Array(lower));
-      const transList = Array.isArray(body.translations) ? body.translations.map((x) => String(x).trim().toLowerCase()).filter(Boolean) : new Array();
+      const givenNames = coerce('catching_names', body.catch_names ?? body.catching_names).value;
+      const catchList = givenNames.length ? givenNames : new Array(values.name.toLowerCase());
+      const transList = values.translations;
       const taken = clash(catchList.concat(transList), '');
       if (taken) return err(400, taken);
       const artIssue = artProblem(body);
@@ -178,20 +184,20 @@ export default new ForgeFunction({
         rarity: values.rarity,
         weight: values.rarity,
         name: values.name,
-        short_name: body.short_name ? String(body.short_name).trim() : null,
+        short_name: values.short_name || null,
         regime: reg,
         economy: econ,
         collection_card: String(body.collection_card ?? ''),
         wild_card: String(body.wild_card ?? ''),
-        capacity_name: String(body.capacity_name ?? '').trim(),
-        capacity_description: String(body.capacity_description ?? '').trim(),
-        credits: String(body.credits ?? '').trim(),
+        capacity_name: values.capacity_name,
+        capacity_description: values.capacity_description,
+        credits: values.credits,
         attack: values.attack,
         health: values.health,
         emoji_id: values.emoji_id,
-        translations: Array.from(new Set(transList)),
-        catch_names: Array.from(new Set(catchList)),
-        catching_names: Array.from(new Set(catchList)),
+        translations: transList,
+        catch_names: catchList,
+        catching_names: catchList,
         global_caught: typeof body.global_caught === 'number' ? Math.max(0, Math.floor(body.global_caught)) : 0,
         price: typeof body.price === 'number' ? Math.max(0, Math.floor(body.price)) : 0,
         sell_price: typeof body.sell_price === 'number' ? Math.max(0, Math.floor(body.sell_price)) : 0
@@ -428,13 +434,13 @@ export default new ForgeFunction({
       if (Object.hasOwn(specialsObj, id)) {
         const schedule = JSON.parse(kw('schedule'));
         if (schedule.error) return err(400, schedule.error);
-      if (schedule.nation && !Object.hasOwn(collectibles,schedule.nation)) return err(400, 'Unknown event nation.');
+        if (schedule.nation && !Object.hasOwn(collectibles,schedule.nation)) return err(400, 'Unknown event nation.');
         if ((body.name && body.name !== id) || body.data || body.image || body.card !== undefined) return err(400, 'Special IDs and artwork are fixed.');
         const entry = Reflect.get(specialsObj, id);
         Object.assign(entry, schedule);
-        if (body.display_name !== undefined) entry.name = body.display_name.trim() || id;
+        if (body.display_name !== undefined) entry.name = String(body.display_name ?? '').trim() || id;
         for (const field of new Array('emoji', 'catch_phrase', 'credits')) {
-          if (Object.hasOwn(body, field)) Reflect.set(entry, field, Reflect.get(body, field).trim());
+          if (Object.hasOwn(body, field)) Reflect.set(entry, field, String(Reflect.get(body, field) ?? '').trim());
         }
         return done({ id, name: entry.name, card: entry.card }, { specials: specialsObj });
       }
@@ -492,7 +498,7 @@ export default new ForgeFunction({
       const used = Object.keys(collectibles).filter((k) => Reflect.get(collectibles, k).regime === id).map((k) => '#' + k);
       if (used.length) return err(400, 'Still used by ' + used.slice(0, 8).join(', ') + (used.length > 8 ? '...' : '') + '. Change those nations first.');
       const specialsObj = JSON.parse(kw('specials') || 'null') || {};
-      if (Object.values(specialsObj).some((s) => s && (String(s.card ?? '').endsWith(id + '.png') || String(s.card ?? '') === id))) return err(400, 'A special uses this background.');
+      if (Object.values(specialsObj).some((s) => s && new Array(id, id + '.png').includes(String(s.card ?? '')))) return err(400, 'A special uses this background.');
       fs.rmSync(path.join(kw('cardsDir'), id + '.png'));
       return JSON.stringify({ status: 200, value: {} });
     }

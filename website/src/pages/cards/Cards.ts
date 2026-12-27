@@ -50,7 +50,7 @@ tileTemplate.innerHTML = `
 
 const previewTemplate = document.createElement('template');
 previewTemplate.innerHTML = `
-<dialog aria-labelledby="card-preview-title" class="w-[calc(100%-2rem)] max-w-sm max-h-[88vh] rounded-3xl border-0 bg-[var(--admin-card)] text-[var(--admin-fg)] p-5 backdrop:bg-black/75 backdrop:backdrop-blur-md">
+<dialog aria-labelledby="card-preview-title" class="max-w-sm max-h-[88vh] rounded-3xl border-0 bg-[var(--admin-card)] text-[var(--admin-fg)] p-5">
   <div class="flex items-center justify-between pb-1"><div><h3 id="card-preview-title" class="text-base font-semibold"></h3><p data-id class="text-xs text-[var(--admin-muted)]"></p></div><button data-close type="button" aria-label="Close preview" class="rounded-full p-1.5 text-[var(--admin-muted)] hover:bg-[var(--admin-elevated)]"><svg class="h-4 w-4" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button></div>
   <div class="flex items-center justify-center py-2"><img class="aspect-[3/4] max-h-[46vh] w-auto object-contain"></div>
   <div class="space-y-3 pt-1"><div class="w-full space-y-1 rounded-2xl bg-[var(--admin-elevated)]/60 p-3 text-xs">
@@ -66,8 +66,8 @@ previewTemplate.innerHTML = `
 
 const replaceTemplate = document.createElement('template');
 replaceTemplate.innerHTML = `
-<dialog aria-labelledby="card-replace-title" class="w-[calc(100%-2rem)] max-w-md max-h-[90vh] overflow-y-auto rounded-xl border-0 bg-[var(--admin-card)] text-[var(--admin-fg)] p-6 space-y-4 backdrop:bg-black/75 backdrop:backdrop-blur-md">
-  <div class="pb-1"><h3 id="card-replace-title" class="text-base font-semibold">Replace Card Background</h3><p data-target class="text-xs text-[var(--admin-muted)]"></p></div>
+<dialog aria-labelledby="card-replace-title" class="max-w-md max-h-[90vh] overflow-y-auto rounded-xl border-0 bg-[var(--admin-card)] text-[var(--admin-fg)] p-6 space-y-4">
+  <div class="pb-1"><h3 id="card-replace-title" class="flex items-center gap-2 text-base font-semibold"><svg class="h-4 w-4" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path><path d="M8 16H3v5"></path></svg>Replace Card Background</h3><p data-target class="text-xs text-[var(--admin-muted)]"></p></div>
   <form class="space-y-4">
     <div class="space-y-1.5">
       <label for="replacement-card-file" class="text-xs font-medium">New PNG Image (1428 x 2000 px, max 10MB)</label>
@@ -89,7 +89,7 @@ const fieldClass =
   'h-9 w-full rounded-lg border-0 bg-[var(--admin-elevated)] px-3 text-xs text-[var(--admin-fg)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--admin-accent)]';
 const createTemplate = document.createElement('template');
 createTemplate.innerHTML = `
-<dialog aria-labelledby="card-create-title" class="w-[calc(100%-2rem)] max-w-md max-h-[90vh] overflow-y-auto rounded-xl border-0 bg-[var(--admin-card)] text-[var(--admin-fg)] p-6 space-y-4 backdrop:bg-black/75 backdrop:backdrop-blur-md">
+<dialog aria-labelledby="card-create-title" class="max-w-md max-h-[90vh] overflow-y-auto rounded-xl border-0 bg-[var(--admin-card)] text-[var(--admin-fg)] p-6 space-y-4">
   <div class="pb-1"><h3 id="card-create-title" class="text-base font-semibold"></h3><p data-hint class="text-xs text-[var(--admin-muted)]"></p></div>
   <form class="space-y-3" novalidate>
     <div class="space-y-1.5"><label for="new-card-name" class="text-xs font-medium">Name (letters, numbers, - and _, up to 40)</label><input id="new-card-name" name="name" required maxlength="40" autocomplete="off" class="${fieldClass}"></div>

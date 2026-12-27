@@ -9,7 +9,7 @@ test('legacy catches get indexed and event filters follow edits', async () => {
     await pg.exec(`
 CREATE TABLE record(identifier text primary key,name text,type text,id text,value text);
 CREATE TABLE panel_catch(identifier text primary key,id text,nation text,author text,atk text,hp text,ts bigint);
-INSERT INTO record VALUES ('a','collectible','old','a','{"special":"winter"}'),('b','collectible','old','b','{}');
+INSERT INTO record VALUES ('a','collectible','old','a','{"special":"winter"}'),('b','collectible','old','b','{"locked":"true"}');
 INSERT INTO panel_catch(identifier,id) VALUES ('a','a'),('b','b');
 `);
     await initPanelDb(pg);
@@ -23,6 +23,7 @@ INSERT INTO panel_catch(identifier,id) VALUES ('a','a'),('b','b');
       return (await result!.json()) as { total: number; results: { id: string }[] };
     };
     expect((await read('winter')).results.map((r) => r.id)).toEqual(['a']);
+    expect((await pg.query('SELECT id FROM panel_catch WHERE locked')).rows).toEqual([{ id: 'b' }]);
     expect((await read(':ordinary')).results.map((r) => r.id)).toEqual(['b']);
     await pg.query(`UPDATE record SET value='{"special":"spring"}' WHERE id='b'`);
     expect(await read('*')).toMatchObject({ total: 2, specials: ['spring', 'winter'] });

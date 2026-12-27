@@ -35,7 +35,7 @@ export default new ForgeFunction({
   $jsonLoad[data;$getUserVar[userCollectibles;$get[author]]]
   $jsonLoad[userCollectibles;$env[data;collectibleIDs]]
   $jsonLoad[uniques;$env[data;unique]]
-  $if[$or[$collectible[$get[id];locked]==true;$get[author]!=$authorID;$arrayIndexOf[userCollectibles;$get[id]]!=-1!=true;$getSpecial[$collectible[$get[id];special];bound]==true];
+  $if[$or[$get[lockOne]==;$and[$get[second]!=$get[first];$get[lockTwo]==];$collectible[$get[id];locked]==true;$get[author]!=$authorID;$arrayIndexOf[userCollectibles;$get[id]]==-1;$getSpecial[$collectible[$get[id];special];bound]==true];
     $!mutex[release;inv:$get[first];$get[lockOne]]
     $if[$get[second]!=$get[first];$!mutex[release;inv:$get[second];$get[lockTwo]]]
     $return[false]

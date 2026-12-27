@@ -1,5 +1,5 @@
 import { getMeta, setMeta } from './db';
-import { json } from './util';
+import { json, readBoundedText } from './util';
 
 export type Currency = { id: string; name: string; plural: string; symbol: string };
 export type CurrencySettings = { currencies: Currency[]; symbolBeforeAmount: boolean };
@@ -42,34 +42,13 @@ function normalize(value: unknown): CurrencySettings | null {
 export async function handleCurrencies(req: Request): Promise<Response> {
   if (req.method === 'GET') return json(await getCurrencySettings(), 200, { 'Cache-Control': 'no-store' });
   if (req.method !== 'PUT') return json({ error: 'Method not allowed.' }, 405);
-  const reader = req.body?.getReader();
-  if (!reader) return json({ error: 'Expected currency settings.' }, 400);
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  let timedOut = false;
-  const deadline = setTimeout(() => {
-    timedOut = true;
-    void reader.cancel().catch(() => {});
-  }, 5000);
+  const text = await readBoundedText(req, 32_768);
+  if (text instanceof Response) return text;
   let settings: CurrencySettings | null;
   try {
-    for (;;) {
-      const part = await reader.read();
-      if (part.done) break;
-      size += part.value.byteLength;
-      if (size > 32768) {
-        await reader.cancel();
-        return json({ error: 'Currency settings are too large.' }, 413);
-      }
-      chunks.push(part.value);
-    }
-    if (timedOut) return json({ error: 'Request timed out.' }, 408);
-    settings = normalize(JSON.parse(new TextDecoder().decode(Buffer.concat(chunks))));
+    settings = normalize(JSON.parse(text));
   } catch {
     return json({ error: 'Invalid currency settings.' }, 400);
-  } finally {
-    clearTimeout(deadline);
-    reader.releaseLock();
   }
   if (!settings)
     return json({ error: 'Check the currency names and symbols. Emoji IDs must contain 17–20 digits.' }, 400);

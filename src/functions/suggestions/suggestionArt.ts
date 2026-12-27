@@ -26,7 +26,7 @@ export default new ForgeFunction({
       const base = Array.from(String(ctx.getEnvironmentKey('name') ?? '')).filter((c) => allowed.includes(c)).join('')
       if (!url.startsWith('https://') || !base) return ''
       try {
-        const res = await fetch(url)
+        const res = await fetch(url, { signal: AbortSignal.timeout(8000) })
         if (!res.ok) return ''
         const type = String(res.headers.get('content-type') || '').toLowerCase()
         const ext = type.includes('png') ? 'png' : type.includes('jpeg') || type.includes('jpg') ? 'jpg' : type.includes('webp') ? 'webp' : ''

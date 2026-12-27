@@ -1,5 +1,6 @@
 import { cardCatalog } from './cards';
 import path from 'node:path';
+import { db } from './db';
 import { cachedAnswer, invalidateData } from './data';
 import { json, readBoundedText } from './util';
 
@@ -72,9 +73,17 @@ const writes: ReadonlyArray<readonly [RegExp, string, string, number]> = [
 function botPath(url: string): string {
   const rest = url.replace('/api/bot', '');
   if (rest === '/collectibles') return '/collectibles/data';
-  if (rest.startsWith('/nation/cards/')) return '/nations/' + rest.slice('/nation/cards/'.length) + '/card';
-  if (rest.startsWith('/nation/')) return '/nations/' + rest.slice('/nation/'.length);
   return rest;
+}
+
+// Card images are public (they are plain <img> sources), so keep anonymous requests from running the bot each time.
+let cardFiles: { at: number; ids: Set<string>; dir: string } | null = null;
+async function cardImages(): Promise<{ ids: Set<string>; dir: string }> {
+  if (cardFiles && Date.now() - cardFiles.at < 5000) return cardFiles;
+  const cards = JSON.parse(await run('$cardList')) as { id: string }[];
+  const dir = (await run('$jsonVar[config;paths.cards]')).trim();
+  cardFiles = { at: Date.now(), ids: new Set(cards.map((card) => String(card.id))), dir };
+  return cardFiles;
 }
 
 export async function proxyCardImage(url: string): Promise<Response> {
@@ -83,10 +92,9 @@ export async function proxyCardImage(url: string): Promise<Response> {
     : url.slice('/api/bot/cards/'.length, -'/image'.length);
   const id = raw.trim().replace(/\.(png|jpg|webp|svg)$/i, '');
   if (!/^[a-zA-Z0-9_-]+$/.test(id)) return json({ error: 'Card Not Found' }, 404);
-  const cards = JSON.parse(await run('$cardList')) as { id: string }[];
-  if (!cards.some((card) => String(card.id) === id)) return json({ error: 'Card Not Found' }, 404);
-  const dir = await run('$jsonVar[config;paths.cards]');
-  const file = Bun.file(path.resolve(dir.trim(), id + '.png'));
+  const { ids, dir } = await cardImages();
+  if (!ids.has(id)) return json({ error: 'Card Not Found' }, 404);
+  const file = Bun.file(path.resolve(dir, id + '.png'));
   if (!(await file.exists())) return json({ error: 'Card Not Found' }, 404);
   return new Response(file, { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600' } });
 }
@@ -114,8 +122,23 @@ async function read(url: string, search: string): Promise<unknown> {
     const get = async (name: string) =>
       JSON.parse((await run('$getUserVar[' + name + ';' + value(user) + ']')) || '{}');
     if (url !== '/user') return get('auction');
+    const inventory = await get('userCollectibles');
+    const held = Array.isArray(inventory.collectibleIDs) ? inventory.collectibleIDs.map(String) : [];
+    const { rows } = await db.query<{ id: string; value: string }>(
+      "SELECT id, value FROM record WHERE name = 'collectible' AND type = 'old' AND id = ANY($1)",
+      [held],
+    );
+    const catches: Record<string, unknown> = {};
+    for (const row of rows) {
+      try {
+        catches[row.id] = JSON.parse(row.value);
+      } catch {
+        // An unreadable catch is listed without details.
+      }
+    }
     return {
-      collectiblesData: await get('userCollectibles'),
+      collectiblesData: inventory,
+      catches,
       auctionData: await get('auction'),
       settings: await get('settings'),
     };
@@ -161,6 +184,7 @@ export async function proxyBot(req: Request, url: string, search: string, actor:
       if (!Number.isInteger(status) || status < 100 || status > 599) throw new Error('Invalid bot response');
       if (status === 200) {
         invalidateData();
+        cardFiles = null;
         await run('$accessLog[' + value(actor) + ';' + value('panel:' + action) + ';;' + value(id) + ']');
       }
       return json(

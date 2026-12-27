@@ -80,6 +80,7 @@ async function catchAction(action: string, id: string, owner: string, input: str
         } else if (action === 'assign') {
           if (item.locked) reject('Unlock this catch first.');
           if (input && !Object.hasOwn(specials, input)) reject('Unknown special.');
+          if (!input && !nation.regime) reject('This nation has no card background.');
           item.special = input;
           item.card = String(input ? specials[input].card : nation.regime).replace(/\.png$/i, '') + '.png';
         } else reject('Invalid catch action.');
@@ -180,6 +181,9 @@ export async function management(req: Request, section: string, me: PanelUserWit
       ['guild', 'user'].includes(kind) &&
       /^\d{15,20}$/.test(id)
     ) {
+      // Blacklisting a server also makes the bot leave it.
+      if (kind === 'guild' && !hasPermission(me, 'manage_servers'))
+        return json({ error: 'Server management permission required.' }, 403);
       result = await runBot(
         '$blacklist' +
           (action === 'block' ? 'Add' : 'Remove') +

@@ -5,7 +5,7 @@ import { authUser, handleAuth, hasPermission } from './auth';
 import { ensureCatchIndex, handleData } from './data';
 import { handlePanel } from './users';
 import { proxyBot, proxyCardImage, useBotRunner, type BotRunner } from './proxy';
-import { accepted, json } from './util';
+import { accepted, json, readBoundedText } from './util';
 import { getMeta, setMeta } from './db';
 import { handleCurrencies } from './currencies';
 
@@ -21,14 +21,13 @@ const ENCODINGS = [
 // Nothing here needs third parties, so say so: scripts, styles, fonts, images and requests only from this origin.
 const SECURITY_HEADERS: Record<string, string> = {
   'Content-Security-Policy':
-    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://cdn.discordapp.com; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'same-origin',
   'X-Frame-Options': 'DENY',
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Cross-Origin-Resource-Policy': 'same-origin',
-  'Permissions-Policy':
-    'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=(), browsing-topics=()',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
 };
 
 async function serveStatic(req: Request, pathname: string): Promise<Response> {
@@ -57,6 +56,13 @@ async function serveStatic(req: Request, pathname: string): Promise<Response> {
       return new Response(packed, { headers: { ...headers, 'Content-Encoding': encoding } });
   }
   return new Response(source, { headers });
+}
+
+// A reverse proxy on this machine makes every visitor look like loopback, so sign-in limits would be shared by all of
+// them. Only then trust the address that proxy appended last; earlier entries come from the client.
+export function clientAddress(req: Request, peer?: string): string | undefined {
+  if (!peer || !/^(?:127\.|::1$|::ffff:127\.)/.test(peer)) return peer;
+  return req.headers.get('x-forwarded-for')?.split(',').at(-1)?.trim().slice(0, 64) || peer;
 }
 
 // Match both the HTTP method and the complete path before using the shared bot token.
@@ -99,12 +105,7 @@ async function route(req: Request, clientIp?: string): Promise<Response> {
     const site = req.headers.get('sec-fetch-site');
     const origin = req.headers.get('origin');
     // Reverse proxies already supply this header for HTTPS cookie handling; preserve their public scheme.
-    const protocol =
-      req.headers.get('x-forwarded-proto')?.split(',')[0].trim() === 'https:'
-        ? 'https:'
-        : req.headers.get('x-forwarded-proto')?.split(',')[0].trim() === 'https'
-          ? 'https:'
-          : url.protocol;
+    const protocol = req.headers.get('x-forwarded-proto')?.split(',')[0].trim() === 'https' ? 'https:' : url.protocol;
     if ((site && site !== 'same-origin' && site !== 'none') || (origin && origin !== protocol + '//' + url.host)) {
       return json({ error: 'Cross-origin panel mutations are forbidden.' }, 403);
     }
@@ -169,36 +170,11 @@ async function route(req: Request, clientIp?: string): Promise<Response> {
         return json(value, 200, { 'Cache-Control': 'no-store' });
       }
       if (req.method !== 'PUT') return json({ error: 'Method not allowed.' }, 405);
-      const reader = req.body?.getReader();
-      const chunks: Uint8Array[] = [];
-      let size = 0;
-      let timedOut = false;
-      const deadline = setTimeout(() => {
-        timedOut = true;
-        void reader?.cancel().catch(() => {});
-      }, 10_000);
-      try {
-        if (reader)
-          for (;;) {
-            const part = await reader.read();
-            if (part.done) break;
-            size += part.value.byteLength;
-            if (size > 32_768) {
-              await reader.cancel();
-              return json({ error: 'Settings request is too large.' }, 413);
-            }
-            chunks.push(part.value);
-          }
-      } catch {
-        return json({ error: 'Could not read settings request.' }, timedOut ? 408 : 400);
-      } finally {
-        clearTimeout(deadline);
-        reader?.releaseLock();
-      }
-      if (timedOut) return json({ error: 'Settings request timed out.' }, 408);
+      const text = await readBoundedText(req, 32_768);
+      if (text instanceof Response) return text;
       let body: { enabled?: unknown; allowedOrigins?: unknown; catalogue?: unknown } | null;
       try {
-        body = JSON.parse(new TextDecoder().decode(Buffer.concat(chunks))) as typeof body;
+        body = JSON.parse(text) as typeof body;
       } catch {
         body = null;
       }
@@ -282,7 +258,7 @@ export function startPanelServer(opts: {
     ...(opts.tls ? { tls: { cert: Bun.file(opts.tls.cert), key: Bun.file(opts.tls.key) } } : {}),
     fetch: async (req, server) => {
       const started = performance.now();
-      const res = await route(req, server.requestIP(req)?.address).catch((err) => {
+      const res = await route(req, clientAddress(req, server.requestIP(req)?.address)).catch((err) => {
         console.error('Admin panel request failed:', err);
         return json({ error: 'Internal Server Error' }, 500);
       });

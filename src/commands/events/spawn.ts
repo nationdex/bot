@@ -16,6 +16,7 @@ export default command('spawn', `
     $setGuildVar[spawnConfig;$env[config]]
     $spawnCollectible[$get[ch]]
 
+  $let[message;$spawnConfig[message;$guildID]]
   $let[wait;$randomNumber[$parseString[1h];$parseString[3h]]]
   $let[guildID;$guildID]
 

@@ -34,7 +34,7 @@ const nationsRanking = `
                     Top caught <span data-plural></span>
                   </h3>
                   <div class="relative z-20 w-full sm:w-auto">
-                    <div class="relative flex w-full items-center rounded-md border min-h-9 cursor-pointer touch-manipulation bg-[var(--admin-elevated)] text-[var(--admin-fg)] text-xs sm:min-w-[9rem] sm:w-auto h-9">
+                    <div class="relative flex w-full items-center rounded-md border-0 min-h-9 cursor-pointer touch-manipulation bg-[var(--admin-elevated)] text-[var(--admin-fg)] text-xs sm:min-w-[9rem] sm:w-auto h-9">
                       <select aria-label="Rarity class" style="color-scheme: dark" class="h-full w-full cursor-pointer appearance-none truncate rounded-[inherit] bg-transparent pl-3 pr-8 text-inherit outline-none disabled:cursor-not-allowed disabled:opacity-50"></select>
                       ${iconSvg('ChevronDown', 'pointer-events-none absolute right-3 h-4 w-4 opacity-50')}
                     </div>

@@ -19,13 +19,14 @@ export default new ForgeFunction({
   ],
   code: `
   $let[lock;$mutex[acquire;catalog]]
+  $if[$get[lock]==;$return[{"status":409,"error":"Catalog busy."}]]
   $let[catalog;$getGlobalVar[collectiblesData]]
   $let[house;$getGlobalVar[auctionHouse]]
   $jsonLoad[rows;$searchDB[collectible]]
   $let[plan;$js[(() => {
     const id = String(ctx.getEnvironmentKey('id'));
     const catalog = JSON.parse(ctx.getKeyword('catalog') || 'null') || {};
-    const nation = Reflect.get(catalog.collectibles || {}, id);
+    const nation = Object.hasOwn(catalog.collectibles || {}, id) ? Reflect.get(catalog.collectibles, id) : undefined;
     if (!nation) return JSON.stringify({ status: 400, error: 'That nation no longer exists.' });
     const house = JSON.parse(ctx.getKeyword('house') || 'null') || {};
     if (Object.values(house.auctions || {}).some((a) => a && String(a.colID) === id)) return JSON.stringify({ status: 400, error: 'Active auctions hold this nation. Cancel them first.' });

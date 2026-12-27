@@ -1,3 +1,5 @@
+import { iconSvg } from '@/components/icon-svg';
+import { PanelPagination } from '@/components/ui/PanelPagination';
 import { StaffToolbar } from './StaffToolbar';
 import { PanelConfirm } from '@/components/feedback/PanelConfirm';
 import { PanelUnsavedChanges } from '@/components/feedback/PanelUnsavedChanges';
@@ -69,10 +71,14 @@ const presetColors = [
 
 const muted = 'text-[var(--admin-muted)]';
 const buttonStyle =
-  'inline-flex items-center justify-center rounded-md px-3 py-2 text-xs font-medium transition-colors hover:bg-[var(--admin-elevated)] disabled:opacity-50';
+  'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors disabled:opacity-50';
+const inputStyle =
+  'h-10 w-full rounded-md border-0 bg-[var(--admin-elevated)] px-3 text-sm text-[var(--admin-fg)] placeholder:text-[var(--admin-muted)] outline-none';
 const fieldStyle =
-  'w-full rounded-lg border border-[var(--admin-border)] bg-[var(--admin-elevated)] px-3 py-2 text-sm text-[var(--admin-fg)]';
-const card = 'bg-[var(--admin-card)] rounded-xl border border-[var(--admin-border)]';
+  'h-9 w-full rounded-md border-0 bg-[var(--admin-elevated)] px-3 text-xs text-[var(--admin-fg)] placeholder:text-[var(--admin-muted)] outline-none disabled:opacity-60';
+const card = 'bg-[var(--admin-card)] rounded-xl';
+const amber = 'text-amber-400 hover:bg-amber-500/10';
+const rose = 'text-rose-400 hover:bg-rose-500/10';
 
 function node<K extends keyof HTMLElementTagNameMap>(tag: K, classes = '', text?: string) {
   const element = document.createElement(tag);
@@ -81,10 +87,21 @@ function node<K extends keyof HTMLElementTagNameMap>(tag: K, classes = '', text?
   return element;
 }
 
-function button(text: string, run: () => void, classes = '') {
-  const element = node('button', buttonStyle + ' ' + classes, text);
+type Icon = Parameters<typeof iconSvg>[0];
+
+function button(text: string, run: () => void, classes: string, icon?: Icon, height = 'h-9') {
+  const element = node('button', buttonStyle + ' ' + height + ' ' + classes);
   element.type = 'button';
+  if (icon) element.innerHTML = iconSvg(icon, 'h-3.5 w-3.5');
+  if (text) element.append(node('span', '', text));
   element.addEventListener('click', run);
+  return element;
+}
+
+function iconButton(title: string, run: () => void, classes: string, icon: Icon) {
+  const element = button('', run, classes, icon);
+  element.title = title;
+  element.setAttribute('aria-label', title);
   return element;
 }
 
@@ -108,6 +125,7 @@ export class PanelUsersPage extends HTMLElement {
     this.style.display = 'block';
     this.className = 'w-full space-y-6';
     this.replaceChildren(this.toolbar, this.content, this.confirm, this.unsaved);
+    if (!this.canUsers) this.tab = 'groups';
     this.list();
     void this.load();
   }
@@ -116,15 +134,26 @@ export class PanelUsersPage extends HTMLElement {
     ++this.generation;
   }
 
+  private get canUsers() {
+    const permissions = this.currentUser?.permissions ?? [];
+    return (
+      this.currentUser?.role === 'owner' || permissions.includes('*') || permissions.includes('manage_panel_users')
+    );
+  }
+
   private async load() {
     const generation = ++this.generation;
-    const [users, groups] = await Promise.allSettled([fetchPanelUsers(), fetchPanelGroups()]);
+    const [users, groups] = await Promise.allSettled([
+      this.canUsers ? fetchPanelUsers() : { users: [] },
+      fetchPanelGroups(),
+    ]);
     if (generation !== this.generation) return;
     if (users.status === 'fulfilled' && users.value) this.users = users.value.users;
     if (groups.status === 'fulfilled' && groups.value) this.groups = groups.value.groups;
     this.loading = false;
-    this.loadError =
-      users.status === 'rejected' || groups.status === 'rejected' ? 'Some staff data could not be loaded.' : '';
+    this.loadError = [users, groups].some((result) => result.status === 'rejected' || !result.value)
+      ? 'Some staff data could not be loaded.'
+      : '';
     this.list();
   }
 
@@ -136,6 +165,7 @@ export class PanelUsersPage extends HTMLElement {
       query: this.queries[this.tab],
       users: this.users.length,
       groups: this.groups.length,
+      showUsers: this.canUsers,
       onTab: (tab) => {
         this.tab = tab;
         this.list();
@@ -159,31 +189,42 @@ export class PanelUsersPage extends HTMLElement {
     if (this.loadError) this.content.append(node('p', 'text-sm ' + muted, this.loadError));
     const query = this.queries[this.tab].toLowerCase().trim();
     if (this.tab === 'groups') {
-      const grid = node('div', 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4');
+      const grid = node('div', 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4');
       for (const group of this.groups.filter((entry) =>
         [entry.name, entry.description, ...entry.permissions].some((value) => value.toLowerCase().includes(query)),
       )) {
-        const item = node('article', card + ' overflow-hidden');
+        const item = node('article', card + ' overflow-hidden flex flex-col justify-between');
         const body = node('div', 'p-5 space-y-3');
-        const header = node('div', 'flex items-center justify-between gap-2');
-        const name = node('h3', 'text-base font-semibold truncate', group.name);
-        const dot = node('span', 'inline-block h-2 w-2 rounded-full mr-2');
-        dot.style.backgroundColor = group.color;
-        name.prepend(dot);
+        const header = node('div', 'flex items-start justify-between gap-2');
+        const name = node('div', 'flex items-center gap-2.5 min-w-0');
+        const dot = node('span', 'h-3 w-3 rounded-full shrink-0');
+        dot.style.backgroundColor = group.color || '#3b82f6';
+        const heading = node('h3', 'text-base font-semibold truncate', group.name);
+        heading.title = group.name;
+        name.append(dot, heading);
         header.append(
           name,
           node(
             'span',
-            'text-xs px-2.5 py-0.5 rounded-full bg-[var(--admin-elevated)] ' + muted,
+            'text-xs font-medium px-2.5 py-0.5 rounded-full bg-[var(--admin-elevated)] shrink-0 ' + muted,
             `${group.memberCount} ${group.memberCount === 1 ? 'member' : 'members'}`,
           ),
         );
         const permissions = node('div', 'flex flex-wrap gap-1.5 pt-1');
-        const labels = group.permissions.includes('*') ? ['Full Access (*)'] : group.permissions.slice(0, 4);
-        if (!group.permissions.includes('*') && group.permissions.length > 4)
-          labels.push('+' + (group.permissions.length - 4));
-        for (const label of labels)
-          permissions.append(node('span', 'text-[10px] px-2 py-0.5 rounded bg-[var(--admin-elevated)]', label));
+        if (group.permissions.includes('*'))
+          permissions.append(
+            node(
+              'span',
+              'text-[11px] font-semibold px-2 py-0.5 rounded bg-purple-500/20 text-purple-400',
+              'Full Access (*)',
+            ),
+          );
+        else {
+          const chip = 'text-[10px] font-medium px-2 py-0.5 rounded bg-[var(--admin-elevated)] ';
+          for (const label of group.permissions.slice(0, 4)) permissions.append(node('span', chip, label));
+          if (group.permissions.length > 4)
+            permissions.append(node('span', chip + muted, '+' + (group.permissions.length - 4)));
+        }
         body.append(
           header,
           node('p', 'text-xs line-clamp-2 ' + muted, group.description || 'No description provided for this division.'),
@@ -193,30 +234,45 @@ export class PanelUsersPage extends HTMLElement {
           'div',
           'flex items-center justify-between border-t border-[var(--admin-border)] px-5 py-2.5',
         );
+        const open = button(
+          'Edit Group',
+          () => this.edit('groups', group),
+          'text-[var(--admin-accent)] hover:bg-[var(--admin-elevated)]',
+          undefined,
+          'h-8',
+        );
+        open.insertAdjacentHTML('beforeend', iconSvg('ArrowRight', 'h-3.5 w-3.5'));
         footer.append(
-          button('Edit Group', () => this.edit('groups', group)),
-          button('Delete', () => this.removeEntry('groups', group), 'text-rose-400'),
+          open,
+          button('Delete', () => this.removeEntry('groups', group), rose, 'Trash2', 'h-8'),
         );
         item.append(body, footer);
         grid.append(item);
       }
       this.content.append(
-        grid.childElementCount ? grid : node('p', 'py-8 text-center text-sm ' + muted, 'No groups found.'),
+        grid.childElementCount
+          ? grid
+          : node('p', 'py-12 text-center text-sm ' + muted, 'No groups or divisions match your search.'),
       );
       return;
     }
     const results = this.users.filter((user) =>
       [user.username, user.displayName].some((value) => value.toLowerCase().includes(query)),
     );
-    const pages = Math.max(1, Math.ceil(results.length / this.size));
-    this.page = Math.min(this.page, pages);
+    this.page = Math.min(this.page, Math.max(1, Math.ceil(results.length / this.size)));
     const panel = node('div', card + ' overflow-hidden');
     const scroll = node('div', 'overflow-x-auto w-full');
-    const table = node('table', 'w-full min-w-[640px]');
+    const table = node('table', 'w-full min-w-[650px]');
     const headers = table.createTHead().insertRow();
     headers.className = 'border-b border-[var(--admin-border)]';
-    for (const label of ['User', 'Role', 'Division', 'Permissions', 'Actions']) {
-      const header = node('th', 'py-3.5 px-4 text-left text-xs font-semibold ' + muted, label);
+    for (const label of ['User', 'Role', 'Group / Division', 'Permissions', 'Actions']) {
+      const place =
+        label === 'User'
+          ? 'pl-5 sm:pl-6 pr-4 text-left'
+          : label === 'Actions'
+            ? 'pr-5 sm:pr-6 text-right'
+            : 'px-4 text-left';
+      const header = node('th', 'pt-4 pb-3 text-xs font-semibold ' + place + ' ' + muted, label);
       header.scope = 'col';
       headers.append(header);
     }
@@ -224,13 +280,15 @@ export class PanelUsersPage extends HTMLElement {
     const start = (this.page - 1) * this.size;
     for (const user of results.slice(start, start + this.size)) {
       const row = body.insertRow();
-      row.className = 'border-b border-[var(--admin-border)] last:border-0';
+      row.className =
+        'border-b border-[var(--admin-border)] last:border-0 hover:bg-[var(--admin-elevated)] transition-colors cursor-pointer';
+      row.addEventListener('click', () => this.edit('users', user));
       const name = row.insertCell();
       name.className = 'py-3.5 pl-5 sm:pl-6 pr-4';
-      name.append(
-        node('div', 'text-sm font-semibold', user.displayName || user.username),
-        node('span', 'text-xs ' + muted, '@' + user.username),
-      );
+      const title = node('div', 'flex items-center gap-1.5 text-sm font-semibold', user.displayName || user.username);
+      if (user.role === 'owner')
+        title.insertAdjacentHTML('beforeend', iconSvg('StarPlus', 'h-3.5 w-3.5 text-amber-400'));
+      name.append(title, node('span', 'text-xs ' + muted, '@' + user.username));
       const role = row.insertCell();
       role.className =
         'py-3.5 px-4 text-xs font-semibold capitalize ' +
@@ -238,18 +296,25 @@ export class PanelUsersPage extends HTMLElement {
       role.textContent = user.role;
       const division = row.insertCell();
       division.className = 'py-3.5 px-4 text-xs ' + muted;
-      const badge = node('span', 'inline-flex rounded-full px-2.5 py-1', user.groupName || 'Unassigned');
-      if (user.groupColor) {
-        badge.style.color = user.groupColor;
-        badge.style.backgroundColor = user.groupColor + '20';
-      }
-      division.append(badge);
+      if (user.groupName) {
+        const color = user.groupColor || '#a855f7';
+        const badge = node('span', 'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-medium');
+        badge.style.color = color;
+        badge.style.backgroundColor = color + '20';
+        const dot = node('span', 'h-2 w-2 rounded-full');
+        dot.style.backgroundColor = color;
+        badge.append(dot, user.groupName);
+        division.append(badge);
+      } else division.textContent = 'Unassigned';
       const permission = row.insertCell();
       permission.className = 'py-3.5 px-4 text-xs';
       permission.append(
         node(
           'span',
-          'px-2 py-0.5 rounded bg-[var(--admin-elevated)]',
+          'text-[10px] px-2 py-0.5 rounded ' +
+            (user.permissions.includes('*')
+              ? 'font-bold bg-purple-500/20 text-purple-400'
+              : 'font-medium bg-[var(--admin-elevated)]'),
           user.permissions.includes('*')
             ? 'Full Access (*)'
             : `${user.permissions.length} ${user.permissions.length === 1 ? 'permission' : 'permissions'}`,
@@ -258,61 +323,32 @@ export class PanelUsersPage extends HTMLElement {
       const actions = row.insertCell();
       actions.className = 'py-3.5 pr-5 sm:pr-6 text-right';
       const controls = node('div', 'flex items-center justify-end gap-1');
-      controls.append(button('Edit', () => this.edit('users', user)));
+      controls.addEventListener('click', (event) => event.stopPropagation());
+      controls.append(button('Edit', () => this.edit('users', user), 'hover:bg-[var(--admin-elevated)]'));
       if (this.canTransfer(user))
-        controls.append(button('Transfer Ownership', () => this.transfer(user), 'text-amber-400'));
+        controls.append(iconButton('Transfer Ownership', () => this.transfer(user), amber, 'StarPlus'));
       if (this.canDelete(user))
-        controls.append(button('Delete', () => this.removeEntry('users', user), 'text-rose-400'));
+        controls.append(iconButton('Delete account', () => this.removeEntry('users', user), rose, 'Trash2'));
       actions.append(controls);
     }
     scroll.append(table);
     panel.append(scroll);
     if (!results.length) panel.append(node('p', 'py-8 text-center text-sm ' + muted, 'No staff accounts found.'));
-    panel.append(this.pagination(results.length, pages, start));
-    this.content.append(panel);
-  }
-
-  private pagination(total: number, pages: number, start: number) {
-    const container = node(
-      'div',
-      'flex flex-col sm:flex-row items-center justify-between gap-3 px-5 py-3.5 border-t border-[var(--admin-border)] text-xs ' +
-        muted,
-    );
-    const summary = node('div', 'flex items-center gap-4 flex-wrap');
-    const label = node('label', 'flex items-center gap-2', 'Rows per page:');
-    const select = node('select', 'bg-[var(--admin-elevated)] rounded-lg px-2.5 py-1 text-xs font-medium');
-    for (const count of [5, 10, 25, 50]) select.add(new Option(String(count)));
-    select.value = String(this.size);
-    select.addEventListener('change', () => {
-      this.size = Number(select.value);
-      this.page = 1;
-      this.renderList();
-    });
-    label.append(select);
-    summary.append(
-      label,
-      node('span', '', `Showing ${total ? start + 1 : 0}–${Math.min(start + this.size, total)} of ${total} entries`),
-    );
-    const controls = node('div', 'flex items-center gap-1.5 p-1 rounded-full bg-[var(--admin-elevated)]');
-    const jump = (glyph: string, title: string, target: number, disabled: boolean) => {
-      const control = button(glyph, () => {
-        this.page = target;
+    const pagination = new PanelPagination();
+    pagination.state = {
+      totalItems: results.length,
+      pageSize: this.size,
+      setPageSize: (size) => {
+        this.size = size;
+      },
+      currentPage: this.page,
+      setCurrentPage: (page) => {
+        this.page = page;
         this.renderList();
-      });
-      control.title = title;
-      control.setAttribute('aria-label', title);
-      control.disabled = disabled;
-      return control;
+      },
     };
-    controls.append(
-      jump('«', 'First Page', 1, this.page === 1),
-      jump('‹', 'Previous Page', this.page - 1, this.page === 1),
-      node('span', 'px-2.5 text-xs font-semibold', `Page ${this.page} of ${pages}`),
-      jump('›', 'Next Page', this.page + 1, this.page === pages),
-      jump('»', 'Last Page', pages, this.page === pages),
-    );
-    container.append(summary, controls);
-    return container;
+    panel.append(pagination);
+    this.content.append(panel);
   }
 
   private canTransfer(user: PanelUser) {
@@ -331,36 +367,88 @@ export class PanelUsersPage extends HTMLElement {
     let permissions = [...originalPermissions];
     let saving = false;
     this.toolbar.hidden = true;
-    const wrapper = node('div', 'space-y-6');
-    const header = node('div', 'flex flex-wrap items-center justify-between gap-3');
-    const title = isUser ? (user ? 'Edit Staff Account' : 'Add Staff Account') : group ? 'Edit Group' : 'Create Group';
-    header.append(node('h2', 'text-xl font-bold sm:text-2xl', title));
-    const actions = node('div', 'flex items-center gap-2');
-    const back = button(isUser ? 'Back to Users' : 'Back to Groups', () => this.list());
-    actions.append(back);
+    const wrapper = node('div', 'w-full space-y-6');
+    const header = node('div', 'flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between');
+    const heading = node('div');
+    heading.append(
+      node(
+        'h1',
+        'text-xl font-bold sm:text-2xl',
+        isUser
+          ? user
+            ? 'Edit Account: ' + (user.displayName || user.username)
+            : 'Create Staff Account'
+          : group
+            ? 'Edit Group: ' + group.name
+            : 'Create Division Group',
+      ),
+      node(
+        'p',
+        'text-xs ' + muted,
+        isUser
+          ? user
+            ? '@' + user.username
+            : 'Configure credentials and permissions'
+          : 'Configure division permissions and color',
+      ),
+    );
+    const actions = node('div', 'flex flex-wrap items-center gap-2');
     if (user && this.canTransfer(user))
-      actions.append(button('Transfer Ownership', () => this.transfer(user), 'text-amber-400'));
+      actions.append(button('Transfer Ownership', () => this.transfer(user), amber, 'StarPlus'));
     if (entry && (!user || this.canDelete(user)))
-      actions.append(button('Delete', () => this.removeEntry(kind, entry), 'text-rose-400'));
-    header.append(actions);
-    const form = node('form', card + ' p-5 sm:p-6 space-y-5');
-    const fields = node('div', 'grid gap-4 sm:grid-cols-2');
-    const addField = (label: string, control: HTMLElement) => {
-      const field = node('label', 'block space-y-1.5 text-xs font-medium ' + muted);
-      field.append(node('span', 'block', label), control);
-      fields.append(field);
+      actions.append(button(isUser ? 'Delete' : 'Delete Group', () => this.removeEntry(kind, entry), rose, 'Trash2'));
+    const back = button(
+      isUser ? 'Back to Users' : 'Back to Groups',
+      () => this.list(),
+      muted + ' hover:text-[var(--admin-fg)] hover:bg-[var(--admin-card)]',
+      'ArrowLeft',
+    );
+    actions.append(back);
+    header.append(heading, actions);
+    const form = node('form');
+    const section = (title: string, counter?: HTMLElement) => {
+      const box = node('section', card + ' p-5 space-y-4');
+      const top = node('div', 'flex items-center justify-between');
+      top.append(node('h3', 'text-sm font-semibold', title));
+      if (counter) top.append(counter);
+      box.append(top);
+      return box;
     };
-    const input = (label: string, value = '', type = 'text') => {
-      const element = node('input', fieldStyle);
+    const addField = (parent: HTMLElement, label: string, control: HTMLElement) => {
+      const field = node('label', 'block');
+      field.append(node('span', 'block text-xs font-medium mb-1 ' + muted, label), control);
+      parent.append(field);
+    };
+    const input = (parent: HTMLElement, label: string, placeholder: string, value = '', type = 'text') => {
+      const element = node('input', inputStyle);
       element.type = type;
       element.value = value;
-      addField(label, element);
+      element.placeholder = placeholder;
+      element.maxLength = type === 'password' ? 256 : 64;
+      addField(parent, label, element);
       return element;
     };
-    const name = input(isUser ? 'Username' : 'Group Name', user?.username ?? group?.name);
+    const details = section(isUser ? 'Account Credentials' : 'Group Information');
+    const fields = node('div', 'grid grid-cols-1 gap-4 sm:grid-cols-2');
+    details.append(fields);
+    const name = isUser
+      ? input(fields, 'Username', 'e.g. alex', user?.username)
+      : input(fields, 'Group Name', 'e.g. Lead Administrators', group?.name);
     name.required = true;
-    const description = input(isUser ? 'Display Name' : 'Description', user?.displayName ?? group?.description);
-    const password = isUser ? input(user ? 'New Password (optional)' : 'Password', '', 'password') : undefined;
+    if (isUser) name.minLength = 3;
+    const description = isUser
+      ? input(fields, 'Display Name', 'e.g. Alex (Lead Moderator)', user?.displayName)
+      : input(fields, 'Description', 'e.g. Division responsible for bot settings and moderation', group?.description);
+    if (!isUser) description.maxLength = 500;
+    const password = isUser
+      ? input(
+          details,
+          user ? 'New Password (leave empty to keep unchanged)' : 'Password',
+          'Min. 15 characters',
+          '',
+          'password',
+        )
+      : undefined;
     if (password) {
       password.required = !user;
       password.minLength = 15;
@@ -371,57 +459,75 @@ export class PanelUsersPage extends HTMLElement {
     const initialRole = user?.role ?? 'member';
     const initialGroup = String(user ? (user.groupId ?? '') : (this.groups[0]?.id ?? ''));
     const initialColor = group?.color || '#a855f7';
+    let color = initialColor;
+    const placement = section('Role & Division');
     if (isUser) {
       role.add(new Option('Member', 'member'));
       role.add(new Option('Admin', 'admin'));
       if (this.currentUser?.role === 'owner' || initialRole === 'owner') role.add(new Option('Panel Owner', 'owner'));
       role.value = initialRole;
       role.disabled = initialRole === 'owner';
-      division.add(new Option('Unassigned', ''));
+      division.add(new Option('None (Individual permissions)', ''));
       for (const group of this.groups) division.add(new Option(group.name, String(group.id)));
       division.value = initialGroup;
-      addField('Panel Role', role);
-      addField('Group / Division', division);
+      const choices = node('div', 'grid grid-cols-1 gap-4 sm:grid-cols-2');
+      addField(choices, 'Group / Division', division);
+      addField(choices, 'Role Category', role);
+      placement.append(choices);
     }
-    const color = isUser ? undefined : input('Group Color', initialColor, 'color');
-    if (color) {
-      const colors = node('div', 'flex items-center gap-2');
-      for (const preset of presetColors) {
-        const option = button(
-          preset.name,
-          () => {
-            color.value = preset.value;
-            sync();
-          },
-          'rounded-full',
-        );
-        option.style.color = preset.value;
-        colors.append(option);
+    const swatches = new Map<string, HTMLButtonElement>();
+    if (!isUser) {
+      const colors = node('div', 'flex flex-wrap items-center gap-2.5');
+      const presets = presetColors.some(({ value }) => value === initialColor)
+        ? presetColors
+        : [...presetColors, { name: 'Current color', value: initialColor }];
+      for (const preset of presets) {
+        const swatch = node('button');
+        swatch.type = 'button';
+        swatch.title = preset.name;
+        swatch.setAttribute('aria-label', preset.name);
+        swatch.style.backgroundColor = preset.value;
+        swatch.innerHTML = iconSvg('Check', 'h-4 w-4 text-white');
+        swatch.addEventListener('click', () => {
+          color = preset.value;
+          sync();
+        });
+        swatches.set(preset.value, swatch);
+        colors.append(swatch);
       }
-      fields.append(colors);
+      const picker = node('div');
+      picker.append(node('p', 'text-xs font-medium mb-2 ' + muted, 'Badge Color'), colors);
+      details.append(picker);
     }
-    const permissionsList = node('div', 'grid gap-2 sm:grid-cols-2');
-    const checkboxes = new Map<string, HTMLInputElement>();
+    const counter = node('span', 'text-xs ' + muted);
+    const access = section(isUser ? 'Granular System Permissions' : 'Default Division Permissions', counter);
+    const permissionsList = node('div', 'grid grid-cols-1 md:grid-cols-2 gap-2.5');
+    access.append(permissionsList);
+    const tiles = new Map<string, { checkbox: HTMLInputElement; tile: HTMLElement; box: HTMLElement }>();
     for (const permission of availablePermissions) {
-      const choice = node('label', 'flex items-start gap-3 rounded-lg bg-[var(--admin-elevated)] p-3');
-      const checkbox = node('input', 'mt-1 h-4 w-4');
+      const tile = node('label');
+      const checkbox = node('input', 'sr-only');
       checkbox.type = 'checkbox';
       checkbox.addEventListener('change', () => {
         if (permission.key === '*') permissions = checkbox.checked ? ['*'] : ['view_dashboard'];
         else {
+          // Full access shows every box ticked, so unticking one keeps the others.
+          if (permissions.includes('*')) permissions = availablePermissions.map(({ key }) => key);
           permissions = permissions.filter((value) => value !== '*' && value !== permission.key);
           if (checkbox.checked) permissions.push(permission.key);
         }
         sync();
       });
-      checkboxes.set(permission.key, checkbox);
+      const box = node('span');
+      box.innerHTML = iconSvg('Check', 'h-3 w-3');
+      tiles.set(permission.key, { checkbox, tile, box });
       const text = node('span');
       text.append(
         node('span', 'block text-xs font-semibold', permission.label),
-        node('span', 'block text-xs ' + muted, permission.description),
+        node('span', 'block text-[11px] ' + muted, permission.description),
       );
-      choice.append(checkbox, text);
-      permissionsList.append(choice);
+      tile.append(checkbox, box, text);
+      permissionsList.append(tile);
     }
     const error = node('p', 'text-xs text-rose-400');
     error.setAttribute('role', 'alert');
@@ -437,12 +543,34 @@ export class PanelUsersPage extends HTMLElement {
         password?.value,
         role.value,
         division.value,
-        color?.value,
+        color,
         [...permissions].sort(),
       ]);
     const initial = snapshot();
     const sync = () => {
-      for (const [key, checkbox] of checkboxes) checkbox.checked = permissions.includes(key);
+      const everything = permissions.includes('*');
+      counter.textContent = everything ? 'All Permissions Granted' : permissions.length + ' Selected';
+      for (const [key, { checkbox, tile, box }] of tiles) {
+        const checked = everything || permissions.includes(key);
+        checkbox.checked = checked;
+        tile.className =
+          'relative flex cursor-pointer select-none items-start gap-3 rounded-xl p-3 transition-colors ' +
+          (checked
+            ? 'bg-[var(--admin-elevated)]'
+            : 'bg-[var(--admin-elevated)]/40 hover:bg-[var(--admin-elevated)]/70');
+        box.className =
+          'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded transition-colors ' +
+          (checked ? 'bg-[var(--admin-accent)] text-[var(--admin-accent-fg)]' : 'bg-[var(--admin-elevated)]');
+        box.querySelector('svg')!.style.display = checked ? '' : 'none';
+      }
+      for (const [value, swatch] of swatches) {
+        const selected = value === color;
+        swatch.setAttribute('aria-pressed', String(selected));
+        swatch.className =
+          'flex h-8 w-8 items-center justify-center rounded-full transition-transform ' +
+          (selected ? 'scale-110 ring-2 ring-white/50' : 'hover:scale-105');
+        swatch.querySelector('svg')!.style.display = selected ? '' : 'none';
+      }
       this.unsaved.update({
         show: saving || snapshot() !== initial,
         isSaving: saving,
@@ -458,7 +586,7 @@ export class PanelUsersPage extends HTMLElement {
         role.value = initialRole;
         division.value = initialGroup;
       }
-      if (color) color.value = initialColor;
+      color = initialColor;
       permissions = [...originalPermissions];
       setError('');
       sync();
@@ -495,7 +623,7 @@ export class PanelUsersPage extends HTMLElement {
           if (generation !== this.generation) return;
           if (result.users) this.users = result.users;
         } else {
-          const data = { name: name.value, description: description.value, color: color!.value, permissions };
+          const data = { name: name.value, description: description.value, color, permissions };
           const result = group ? await updatePanelGroup(group.id, data) : await createPanelGroup(data);
           if (!result.ok) throw new Error(result.error ?? 'Could not save group.');
           if (generation !== this.generation) return;
@@ -511,9 +639,9 @@ export class PanelUsersPage extends HTMLElement {
         if (form.isConnected) sync();
       }
     });
-    const fieldset = node('fieldset', 'min-w-0 space-y-5 border-0 p-0');
-    fieldset.append(fields, node('h3', 'text-sm font-semibold', 'Permissions'), permissionsList);
-    form.append(fieldset, error);
+    const fieldset = node('fieldset', 'min-w-0 space-y-6 border-0 p-0');
+    fieldset.append(details, ...(isUser ? [placement] : []), access, error);
+    form.append(fieldset);
     wrapper.append(header, form);
     this.content.replaceChildren(wrapper);
     sync();
@@ -538,10 +666,10 @@ export class PanelUsersPage extends HTMLElement {
     const user = kind === 'users' ? (entry as PanelUser) : undefined;
     if (user && !this.canDelete(user)) return;
     this.confirmAction(
-      user ? 'Delete Staff Account?' : 'Delete Staff Group?',
+      user ? 'Delete Staff Account?' : 'Delete Division Group?',
       user
         ? `Are you sure you want to permanently remove staff account @${user.username}? This account will lose all access.`
-        : `Delete "${(entry as PanelGroup).name}"? Members will lose this group assignment.`,
+        : `Are you sure you want to delete division group "${(entry as PanelGroup).name}"? Members assigned to this group will lose default group permissions.`,
       user ? 'Delete Account' : 'Delete Group',
       true,
       async () => {

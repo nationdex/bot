@@ -263,3 +263,21 @@
     scale: 0.96;
   }
 }
+
+/* Native dialogs: centred over a dimmed, blurred page, with a gap on small screens. */
+dialog {
+  margin: auto;
+  width: calc(100% - 2rem);
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.7);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+/* Tiles that hide their native checkbox still show keyboard focus. */
+label:has(> input.sr-only:focus-visible) {
+  outline: 2px solid var(--admin-accent);
+  outline-offset: 2px;
+}

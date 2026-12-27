@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { initHistory } from './history';
 // Panel storage lives in the bot's own PGlite (single writer, same Bun process). No second database.
 type Pg = {
@@ -42,6 +43,8 @@ export async function initPanelDb(pg: Pg): Promise<void> {
       expires_at BIGINT NOT NULL
     )
   `);
+  // Sessions saved before tokens were hashed can no longer match; drop the readable tokens.
+  await db.query("DELETE FROM panel_sessions WHERE token NOT LIKE 'sha256:%'");
 
   await db.query(
     'CREATE TABLE IF NOT EXISTS panel_discord_accounts (discord_id TEXT PRIMARY KEY, user_id INTEGER UNIQUE NOT NULL REFERENCES panel_users(id) ON DELETE CASCADE)',
@@ -162,13 +165,14 @@ export async function backfillCatchIndex(): Promise<void> {
   ).rows.map((r) => r.identifier as string);
   for (let i = 0; i < ids.length; i += 1000) {
     await db.query(
-      `INSERT INTO panel_catch (identifier, id, nation, author, atk, hp, special, ts)
+      `INSERT INTO panel_catch (identifier, id, nation, author, atk, hp, special, locked, ts)
        SELECT identifier, id, j->>'id', j->>'author', j->>'attack', j->>'health', COALESCE(j->>'special',''),
+              COALESCE(j->>'locked','')='true',
               CASE WHEN n > 100000000000 THEN n::bigint WHEN n > 100000000 THEN (n * 1000)::bigint END
        FROM (SELECT identifier, id, j, CASE WHEN j->>'timestamp' ~ '^[0-9]+(\\.[0-9]+)?$' THEN (j->>'timestamp')::numeric END AS n
              FROM (SELECT identifier, id, CASE WHEN pg_input_is_valid(value, 'jsonb') THEN value::jsonb END AS j
                    FROM record WHERE identifier = ANY($1)) a) b
-       ON CONFLICT (identifier) DO UPDATE SET special = EXCLUDED.special WHERE panel_catch.special IS NULL`,
+       ON CONFLICT (identifier) DO UPDATE SET special = EXCLUDED.special, locked = EXCLUDED.locked WHERE panel_catch.special IS NULL`,
       [ids.slice(i, i + 1000)],
     );
     await new Promise((resolve) => setTimeout(resolve, 5)); // let the bot's own work run between batches
@@ -468,16 +472,19 @@ export async function deleteGroup(id: number): Promise<void> {
   await db.query('DELETE FROM panel_groups WHERE id = $1', [id]);
 }
 
+// Only a digest is stored, so a database backup never contains a usable session.
+const sessionKey = (token: string): string => 'sha256:' + createHash('sha256').update(token).digest('hex');
+
 export async function createSession(token: string, userId: number, expiresAt: number): Promise<void> {
   await db.query('INSERT INTO panel_sessions (token, user_id, expires_at) VALUES ($1, $2, $3)', [
-    token,
+    sessionKey(token),
     userId,
     expiresAt,
   ]);
 }
 
 export async function deleteSession(token: string): Promise<void> {
-  await db.query('DELETE FROM panel_sessions WHERE token = $1', [token]);
+  await db.query('DELETE FROM panel_sessions WHERE token = $1', [sessionKey(token)]);
 }
 
 export async function getSessionUser(token: string): Promise<PanelUserWithGroup | null> {
@@ -489,7 +496,7 @@ export async function getSessionUser(token: string): Promise<PanelUserWithGroup 
     LEFT JOIN panel_groups g ON u.group_id = g.id
     WHERE s.token = $1
   `,
-    [token],
+    [sessionKey(token)],
   );
   const row = res.rows[0];
   if (!row) return null;

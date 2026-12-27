@@ -39,9 +39,12 @@ template.innerHTML = `
         <select data-rarity aria-label="Instance class" class="h-full w-full cursor-pointer appearance-none rounded-[inherit] bg-transparent pl-3 pr-8 text-inherit outline-none"><option value="all">All Classes</option></select>
         <svg class="pointer-events-none absolute right-3 h-4 w-4 opacity-50" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
       </div>
-      <select data-special aria-label="Special event" class="h-9 w-full sm:w-40 rounded-lg px-3 text-xs ${admin.card} ${admin.fg}">
-        <option value="">All catches</option><option value="*">Any special</option><option value=":ordinary">Ordinary only</option>
-      </select>
+      <div class="relative flex items-center h-9 w-full sm:w-36 text-xs rounded-lg ${admin.card} ${admin.fg}">
+        <select data-special aria-label="Special event" class="h-full w-full cursor-pointer appearance-none rounded-[inherit] bg-transparent pl-3 pr-8 text-inherit outline-none">
+          <option value="">All catches</option><option value="*">Any special</option><option value=":ordinary">Ordinary only</option>
+        </select>
+        <svg class="pointer-events-none absolute right-3 h-4 w-4 opacity-50" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+      </div>
     </div>
     <div data-selection hidden class="flex items-center gap-2 shrink-0">
       <span class="text-xs ${admin.muted}"></span>

@@ -16,7 +16,7 @@ const inputClass =
 const labelClass = 'text-xs font-medium text-[var(--admin-muted)]';
 const template = document.createElement('template');
 template.innerHTML = `
-<dialog aria-labelledby="new-field-title" class="w-[calc(100%-2rem)] max-w-md border-0 bg-transparent p-0 backdrop:bg-black/70 backdrop:backdrop-blur-sm">
+<dialog aria-labelledby="new-field-title" class="max-w-md border-0 bg-transparent p-0">
   <div class="w-full bg-[var(--admin-panel)] rounded-2xl p-6 space-y-5 shadow-2xl">
     <div>
       <h3 id="new-field-title" class="text-base font-bold text-[var(--admin-fg)]">Add Setting Field</h3>

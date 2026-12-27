@@ -7,6 +7,7 @@ import { admin } from '@/lib/admin-classes';
 import { checkSession, isCookieless, logout, type PanelUser } from '@/lib/auth';
 import { fetchCollectibles } from '@/lib/api';
 
+import { iconSvg } from '@/components/icon-svg';
 import { tools } from '../adminSections';
 import { ManagementPage } from './pages/Management';
 const sections = [
@@ -22,6 +23,13 @@ const sections = [
   ...tools,
 ] as const;
 
+const toolIcons = {
+  recovery: 'ArchiveRestore',
+  moderation: 'Shield',
+  economy: 'Coins',
+  operations: 'Database',
+} as const;
+
 export class PanelApp extends HTMLElement {
   private user: PanelUser | null = null;
   private section = 'dashboard';
@@ -36,10 +44,6 @@ export class PanelApp extends HTMLElement {
     this.style.height = '100%';
     window.addEventListener('online', this.session);
     void this.session();
-    void fetchCollectibles().then((items) => {
-      if (Array.isArray(items)) this.count = items.length;
-      this.updateTitle();
-    });
   }
 
   disconnectedCallback() {
@@ -115,6 +119,7 @@ export class PanelApp extends HTMLElement {
     return (
       !!entry &&
       (id === 'dashboard' ||
+        (id === 'panel_users' && !!this.user?.permissions.includes('manage_groups')) ||
         this.user?.role === 'owner' ||
         this.user?.permissions.includes('*') ||
         this.user?.permissions.includes(entry[2]))
@@ -128,14 +133,20 @@ export class PanelApp extends HTMLElement {
     const sidebar = this.querySelector<HTMLElement>('[data-sidebar-desktop]')!;
     sidebar.style.width = '256px';
     sidebar.nextElementSibling?.nextElementSibling?.setAttribute('style', '--sidebar-width:256px');
-    const last = sidebar.querySelector<HTMLAnchorElement>('nav a')!.parentElement!;
-    for (const [, title] of tools) {
-      const link = last.cloneNode(true) as HTMLElement;
-      link.querySelector('.absolute')?.remove();
-      link.querySelector('.truncate')!.textContent = title;
-      link.querySelector('svg')?.parentElement?.remove();
-      sidebar.querySelector('nav:last-of-type')!.append(link);
-    }
+    const nav = sidebar.querySelector('nav')!;
+    const group = nav.lastElementChild!.cloneNode(true) as HTMLElement;
+    const [heading, list] = group.children;
+    heading.textContent = 'Management';
+    const model = list.firstElementChild!;
+    list.replaceChildren(
+      ...tools.map(([id, title]) => {
+        const link = model.cloneNode(true) as HTMLElement;
+        link.querySelector('.truncate')!.textContent = title;
+        link.querySelector('svg')!.outerHTML = iconSvg(toolIcons[id], 'h-5 w-5');
+        return link;
+      }),
+    );
+    nav.append(group);
     const links = sidebar.querySelectorAll<HTMLAnchorElement>('nav a');
     links.forEach((link, index) => {
       const [id] = sections[index];
@@ -149,6 +160,7 @@ export class PanelApp extends HTMLElement {
         this.navigate(id);
       });
     });
+    for (const entry of [...nav.children]) if (!entry.querySelector('a')) entry.remove();
     for (const paragraph of sidebar.querySelectorAll('p')) {
       if (paragraph.textContent === 'Owner')
         paragraph.textContent = this.user?.displayName || this.user?.username || '';
@@ -179,6 +191,11 @@ export class PanelApp extends HTMLElement {
       this.querySelector('main')!.before(note);
     }
     this.navigate(this.allowed(this.section) ? this.section : 'dashboard');
+    if (this.allowed('nations'))
+      void fetchCollectibles().then((items) => {
+        if (Array.isArray(items)) this.count = items.length;
+        this.updateTitle();
+      });
   }
 
   private openMobile() {
@@ -229,6 +246,7 @@ export class PanelApp extends HTMLElement {
       const active = link.dataset.section === section;
       link.classList.toggle('text-[var(--admin-accent-fg)]', active);
       link.classList.toggle(admin.muted, !active);
+      link.classList.toggle('hover:text-[var(--admin-fg)]', !active);
       link.querySelector('.absolute')?.remove();
       if (active) {
         const background = document.createElement('span');

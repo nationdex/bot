@@ -31,7 +31,7 @@ export class PanelConfirm extends HTMLElement {
     this.description.id = 'confirm-description-' + id;
     this.dialog.setAttribute('aria-labelledby', this.headingText.id);
     this.dialog.setAttribute('aria-describedby', this.description.id);
-    this.dialog.className = 'max-w-sm w-full border-0 p-0 bg-transparent text-[var(--admin-fg)] backdrop:bg-black/60';
+    this.dialog.className = 'max-w-sm border-0 p-0 bg-transparent text-[var(--admin-fg)]';
     const panel = document.createElement('div');
     panel.className =
       'relative z-10 w-full max-w-sm rounded-2xl bg-[var(--admin-card)] text-[var(--admin-fg)] p-6 shadow-2xl space-y-4';

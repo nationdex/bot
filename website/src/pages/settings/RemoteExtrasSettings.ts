@@ -1,5 +1,4 @@
 import { admin } from '@/lib/admin-classes';
-import { cn } from '@/lib/utils';
 
 type Settings = {
   enabled: boolean;
@@ -7,21 +6,21 @@ type Settings = {
   catalogue: Array<{ id: string; repository: string; ref: string; path?: string }>;
 };
 const defaults: Settings = { enabled: false, allowedOrigins: ['https://extras.nationdex.com'], catalogue: [] };
-const field = cn(
-  'w-full rounded-lg border border-[var(--admin-border)] bg-[var(--admin-bg)] px-3 py-2 text-sm',
-  admin.fg,
-);
-const action = cn('rounded-lg px-3 py-2 text-sm disabled:opacity-50', admin.fg);
+const field =
+  'h-9 w-full rounded-lg border-0 bg-[var(--admin-elevated)] px-3 text-xs text-[var(--admin-fg)] placeholder:text-[var(--admin-muted)] outline-none';
+const action =
+  'inline-flex h-8 items-center justify-center rounded-lg bg-[var(--admin-elevated)] px-3 text-xs font-medium text-[var(--admin-fg)] hover:opacity-80 disabled:opacity-50';
 
 const template = document.createElement('template');
 template.innerHTML = `
 <form class="space-y-4">
- <fieldset class="space-y-4 min-w-0 border-0 p-0 m-0">
+ <fieldset class="space-y-4 min-w-0 border-0 p-0">
   <label class="flex items-start gap-3 text-sm font-medium ${admin.fg}"><input name="enabled" type="checkbox" class="mt-1 h-4 w-4">Enable remote extras management</label>
+  <p class="text-xs ${admin.muted}">Manages the allowlist used by the extras website. The bot's API token is issued separately through Discord and is never stored here.</p>
   <p class="text-xs ${admin.muted}">Approved extras execute with the bot's privileges. Review their source before approval.</p>
   <div class="space-y-2"><h4 class="text-sm font-medium ${admin.fg}">Allowed websites</h4><div data-origins class="space-y-2"></div><button data-add-origin type="button" class="${action}">Add website</button></div>
   <div class="space-y-3"><h4 class="text-sm font-medium ${admin.fg}">Approved extras</h4><div data-catalogue class="space-y-3"></div><button data-add-extra type="button" class="${action}">Add approved extra</button></div>
-  <button type="submit" class="rounded-lg bg-[var(--admin-accent)] px-4 py-2 text-sm font-medium text-[var(--admin-accent-fg)] disabled:opacity-50">Save extras settings</button>
+  <button type="submit" class="inline-flex h-8 items-center justify-center rounded-lg bg-[var(--admin-accent)] px-3 text-xs font-medium text-[var(--admin-accent-fg)] hover:opacity-90 disabled:opacity-50">Save extras settings</button>
  </fieldset>
  <p role="status" class="text-sm ${admin.muted}"></p>
  <button data-retry hidden type="button" class="${action}">Retry loading settings</button>
@@ -103,7 +102,7 @@ export class RemoteExtrasSettings extends HTMLElement {
 
   private field(label: string, value: string, change: (text: string) => void) {
     const wrapper = document.createElement('label');
-    wrapper.className = 'block text-xs ' + admin.fg;
+    wrapper.className = 'flex flex-col gap-1.5 text-xs font-medium ' + admin.fg;
     const input = document.createElement('input');
     input.className = field;
     input.value = value;
@@ -152,7 +151,7 @@ export class RemoteExtrasSettings extends HTMLElement {
     this.querySelector('[data-catalogue]')!.replaceChildren(
       ...this.settings.catalogue.map((extra, index) => {
         const row = document.createElement('div');
-        row.className = 'space-y-2 rounded-lg border border-[var(--admin-border)] p-3';
+        row.className = 'space-y-3 rounded-xl bg-[var(--admin-elevated)]/40 p-3';
         const fields = [
           ['id', 'Extra ID', '', 64],
           ['repository', 'GitHub repository', 'owner/repository', 201],
@@ -168,7 +167,6 @@ export class RemoteExtrasSettings extends HTMLElement {
           input.required = key !== 'path';
           input.placeholder = placeholder;
           input.maxLength = maxLength;
-          if (key === 'ref') input.classList.add('font-mono');
           row.append(wrapper);
         }
         row.append(

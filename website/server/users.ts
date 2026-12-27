@@ -17,6 +17,9 @@ import { hashPassword, passwordRule, validNewPassword } from './password';
 import { json, readAuthJson, strings } from './util';
 
 type Role = 'owner' | 'admin' | 'member';
+const validColor = (value: unknown): value is string => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+const usernameRule = 'Username must contain 3 to 64 characters.';
+const validUsername = (value: string): boolean => value.length >= 3 && value.length <= 64;
 const fail = (error: string, status = 400): Response => json({ ok: false, error }, status);
 
 function canDelegate(me: PanelUserWithGroup, permissions: string[]): boolean {
@@ -47,7 +50,7 @@ async function handleUsers(req: Request, path: string, me: PanelUserWithGroup): 
     const username = String(body.username || '').trim();
     const password = body.password;
     const role = (body.role as Role) || 'member';
-    if (username.length < 3) return fail('Username must be at least 3 characters.');
+    if (!validUsername(username)) return fail(usernameRule);
     if (!validNewPassword(password)) return fail(passwordRule);
     if (await getPanelUserByUsername(username)) return fail('Username is already taken.');
     if (role === 'owner' && me.role !== 'owner') return fail('Only the panel Owner can assign Owner status.', 403);
@@ -95,7 +98,8 @@ async function handleUsers(req: Request, path: string, me: PanelUserWithGroup): 
     const role = body.role as Role | undefined;
     if (target.role === 'owner' && me.role !== 'owner')
       return fail('Only the panel Owner can modify the Owner account.', 403);
-    if (username && username !== target.username) {
+    if (username !== undefined && username !== target.username) {
+      if (!validUsername(username)) return fail(usernameRule);
       const dup = await getPanelUserByUsername(username);
       if (dup && dup.id !== id) return fail('Username is already taken.');
     }
@@ -140,13 +144,16 @@ async function handleGroups(req: Request, path: string, me: PanelUserWithGroup):
     const body = await readAuthJson(req);
     if (body instanceof Response) return body;
     const name = String(body.name || '').trim();
-    if (!name) return fail('Group name is required.');
+    if (!name || name.length > 64) return fail('Group name must contain 1 to 64 characters.');
+    if ((await getGroups()).some((entry) => entry.name === name)) return fail('Group name is already taken.');
+    const color = body.color || '#8b5cf6';
+    if (!validColor(color)) return fail('Group color must be a hex color like #8b5cf6.');
     const permissions = strings(body.permissions) ?? ['view_dashboard'];
     if (!canDelegate(me, permissions)) return fail('Cannot delegate this access.', 403);
     await createGroup({
       name,
       description: String(body.description || '').trim(),
-      color: String(body.color || '#8b5cf6').trim(),
+      color,
       permissions,
     });
     return groups();
@@ -162,10 +169,18 @@ async function handleGroups(req: Request, path: string, me: PanelUserWithGroup):
     const body = await readAuthJson(req);
     if (body instanceof Response) return body;
     const text = (v: unknown) => (v !== undefined ? String(v).trim() : undefined);
+    const name = text(body.name);
+    if (name !== undefined) {
+      if (!name || name.length > 64) return fail('Group name must contain 1 to 64 characters.');
+      if ((await getGroups()).some((entry) => entry.id !== id && entry.name === name))
+        return fail('Group name is already taken.');
+    }
+    if (body.color !== undefined && !validColor(body.color))
+      return fail('Group color must be a hex color like #8b5cf6.');
     const permissions = strings(body.permissions);
     if (permissions && !canDelegate(me, permissions)) return fail('Cannot delegate this access.', 403);
     await updateGroup(id, {
-      name: text(body.name),
+      name,
       description: text(body.description),
       color: text(body.color),
       permissions,

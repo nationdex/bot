@@ -10,6 +10,7 @@ export async function initHistory() {
   await db.query(`CREATE OR REPLACE FUNCTION panel_history_sync() RETURNS trigger AS $$
  DECLARE previous text; current_value text;
  BEGIN
+ BEGIN
  IF TG_OP='DELETE' AND OLD.name='collectible' AND OLD.type='old' THEN
  INSERT INTO panel_removed(id,snapshot) VALUES(OLD.id,OLD.value)
  ON CONFLICT(id) DO UPDATE SET snapshot=excluded.snapshot,removed=now();
@@ -33,6 +34,10 @@ export async function initHistory() {
  INSERT INTO panel_history(category,actor,action,target,detail) VALUES('economy','bot',
  CASE WHEN NEW.name='balance' THEN 'Balance' ELSE 'Transfer' END,NEW.id,previous||' → '||current_value);
  END IF;
+ -- Keeping history must never fail the bot's own write.
+ EXCEPTION WHEN OTHERS THEN
+ RAISE WARNING 'panel history skipped: %', SQLERRM;
+ END;
  RETURN NULL;
  END $$ LANGUAGE plpgsql`);
   await db.query(`CREATE OR REPLACE TRIGGER panel_history_write AFTER INSERT OR UPDATE OR DELETE ON record
