@@ -7,9 +7,11 @@ export default SlashCommand('collectibles.duplicates', `
   $jsonLoad[data;{}]
   $let[maxCount;0]
   $let[topColID;]
+  $jsonLoad[catalog;$collectiblesData[collectibles]]
   $arrayForEach[collectibles;nat;
-    $let[colID;$collectible[$env[nat];id]]
-    $if[$or[$get[class]==;$collectibleInfo[$get[colID];class]==$get[class]];
+    $jsonLoad[caught;$getVar[collectible;$env[nat]]]
+    $let[colID;$env[caught;id]]
+    $if[$or[$get[class]==;$env[catalog;$get[colID];class]==$get[class]];
       $if[$jsonHas[data;$get[colID]];
         $let[newTotal;$sum[$env[data;$get[colID];total];1]]
         $!jsonSet[data;$get[colID];total;$get[newTotal]]
@@ -20,7 +22,7 @@ export default SlashCommand('collectibles.duplicates', `
           "collectibles": {}
         }]
       ]
-      $!jsonSet[data;$get[colID];collectibles;$env[nat];$sum[$collectible[$env[nat];attack];$collectible[$env[nat];health]]]
+      $!jsonSet[data;$get[colID];collectibles;$env[nat];$sum[$env[caught;attack];$env[caught;health]]]
       $if[$get[newTotal]>$get[maxCount];
         $let[maxCount;$get[newTotal]]
         $let[topColID;$get[colID]]

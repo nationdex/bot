@@ -37,7 +37,7 @@ export default new ForgeFunction({
   $!jsonSet[userData;$collectibleInfo[$get[ctbl];class];$sum[$env[userData;$collectibleInfo[$get[ctbl];class]];1]]
   $!jsonSet[userData;total;$sum[$env[userData;total];1]]
   $!jsonSet[userData;total_value;$sum[$env[userData;total_value];$collectibleInfo[$get[ctbl];weight]]]
-  $if[$arrayIndexOf[unique;$get[ctbl]]==-1;
+  $if[$arraySome[unique;u;$env[u]==$get[ctbl]]==false;
     $!jsonSet[userData;unique;$arrayLength[unique];$get[ctbl]]
   ]
   $setUserVar[userCollectibles;$env[userData];$get[user]]

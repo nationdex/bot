@@ -8,12 +8,11 @@ export default command('autocomplete.auction', `
     $if[$focusedOptionName==$jsonVar[keywords;collectible.singular];
       $jsonLoad[userCollectibles;$getUserData[$authorID;collectibleIDs]]
       $if[$get[val]!=;
-        $arrayMap[userCollectibles;nat;
-          $let[colID;$collectible[$env[nat];id]]
-          $if[$or[$checkContains[$toLowerCase[$env[nat]];$get[val]];$checkContains[$toLowerCase[$collectibleInfo[$get[colID];name]];$get[val]];$checkContains[$toLowerCase[$collectibleInfo[$get[colID];catch_names;,]];$get[val]]];
-            $return[$env[nat]]
-          ]
-        ;userCollectibles]
+        $jsonLoad[catalog;$collectiblesData[collectibles]]
+        $jsonLoad[nations;$jsonKeys[catalog]]
+        $arrayFilter[nations;id;$or[$checkContains[$toLowerCase[$collectibleInfo[$env[id];name]];$get[val]];$checkContains[$toLowerCase[$collectibleInfo[$env[id];catch_names;,]];$get[val]]];matched]
+        $arrayFilter[userCollectibles;nat;$or[$checkContains[$toLowerCase[$env[nat]];$get[val]];$arrayIndexOf[matched;$collectible[$env[nat];id]]!=-1];found]
+        $jsonLoad[userCollectibles;$env[found]]
       ]
       $arraySlice[userCollectibles;userCollectibles;0;25]
       $onlyIf[$arrayLength[userCollectibles]>0;

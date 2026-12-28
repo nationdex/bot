@@ -30,7 +30,7 @@ export default new ForgeFunction({
     $return[false]
   ]
   $!jsonSet[data;collectibleIDs;$arrayLength[userCollectibles];"$get[id]"]
-  $if[$arrayIndexOf[uniques;$get[colID]]==-1;
+  $if[$arraySome[uniques;u;$env[u]==$get[colID]]==false;
     $!jsonSet[data;unique;$arrayLength[uniques];$get[colID]]
   ]
   $!jsonSet[data;total;$sum[$env[data;total];1]]

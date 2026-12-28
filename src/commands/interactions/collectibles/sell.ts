@@ -29,8 +29,9 @@ export default command('interaction.collectibles.sell', `
       $!jsonDelete[userCollectibles;$arrayIndexOf[userCollectibles;$get[id]]]
       $!jsonSet[data;collectibleIDs;$env[userCollectibles]]
       $arrayMap[userCollectibles;nat;$return[$collectible[$env[nat];id]];nids]
-      $if[$arrayIndexOf[nids;$get[colID]]==-1;
-        $!jsonDelete[data;unique;$arrayIndexOf[uniques;$get[colID]]]
+      $if[$arraySome[nids;n;$env[n]==$get[colID]]==false;
+        $arrayFilter[uniques;u;$env[u]!=$get[colID];uniques]
+        $!jsonSet[data;unique;$env[uniques]]
       ]
       $!jsonSet[data;total;$sub[$env[data;total];1]]
       $!jsonSet[data;$get[class];$sub[$env[data;$get[class]];1]]
