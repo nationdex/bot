@@ -65,6 +65,8 @@ try {
     'build',
     'src/index.ts',
     '--compile',
+    // Bun skips package.json by default; the external native packages need it for their entry file.
+    '--compile-autoload-package-json',
     `--target=bun-${target}`,
     '--external',
     '@napi-rs/canvas-*',

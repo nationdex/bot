@@ -31,10 +31,10 @@ export default new ForgeFunction({
   $let[artist;$collectibleInfo[$get[colID];credits]]
 
   $createCanvas[info;1428;2000]
-  $drawImage[info;$get[bg];0;0;1428;2000]
+  $drawImage[info;$get[bg];0;0;1428;2000;0]
   $drawText[info;fill;$get[name];133px collectible_name;$get[ink];67;219;1100]
-  $drawImage[info;$get[economyIcon];1195;95;143;143]
-  $drawImage[info;$get[card];67;267;1295;695]
+  $if[$collectibleInfo[$get[colID];economy]!=;$drawImage[info;$get[economyIcon];1195;95;143;143;0]]
+  $drawImage[info;$get[card];67;267;1295;695;0]
   $drawText[info;fill;$get[capacity];70px ability_name;$get[ink];114;1104;1270]
 
   $arrayLoad[words; ;$get[description]]
