@@ -38,7 +38,7 @@ export default command('catch', `
     "caught_in": "$get[caughtin]"
   }]
   
-  $reply
+  $if[$channelHasPerms[$channelID;$botID;ReadMessageHistory];$reply]
 Congratulations <@$authorID>! You caught a $collectibleInfo[$get[ctbl];class] $appEmoji[$collectibleInfo[$get[ctbl];emoji_id]] **$collectibleInfo[$get[ctbl];name]**!$if[$env[event;announcement]!=;
 $env[event;announcement]]
 \`$env[config;attack_bonus]%\` / \`$env[config;health_bonus]%\`

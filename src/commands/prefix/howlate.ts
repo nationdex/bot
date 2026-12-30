@@ -34,7 +34,7 @@ export default command('prefix.howlate', `
   ]
   
   $sendMessage[$channelID;
-  $reply
+  $if[$channelHasPerms[$channelID;$botID;ReadMessageHistory];$reply]
 <@$get[catcher]>: $shortParse[$get[catcher_time];-1]
 <@$get[user]>: $shortParse[$get[user_time];-1]
 
