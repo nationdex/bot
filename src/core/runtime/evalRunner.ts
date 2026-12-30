@@ -111,10 +111,10 @@ export const evalFunctions = [
       const guildId = message.guild?.id ?? null;
       const channelId = message.channel?.id ?? null;
 
-      let rawContent = '';
+      let rawContent: string;
       const full = message.content || '';
       try {
-        const prefix = await (ctx.client as any).getPrefix(message);
+        const prefix = await ctx.client.getPrefix(message);
         let afterPrefix = full;
         if (prefix && full.startsWith(prefix)) afterPrefix = full.slice(prefix.length).trim();
         rawContent = afterPrefix.replace(/^(eval|ev)\b/i, '').trim();

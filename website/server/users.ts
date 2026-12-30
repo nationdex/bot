@@ -1,37 +1,72 @@
 import {
-  createGroup, createPanelUser, deleteGroup, deletePanelUser, getGroups, getPanelUserById, getPanelUserByUsername,
-  getPanelUsers, setOwner, updateGroup, updatePanelUser, type PanelUserWithGroup,
+  createGroup,
+  createPanelUser,
+  deleteGroup,
+  deletePanelUser,
+  getGroups,
+  getPanelUserById,
+  getPanelUserByUsername,
+  getPanelUsers,
+  setOwner,
+  updateGroup,
+  updatePanelUser,
+  type PanelUserWithGroup,
 } from './db';
-import { hasPermission } from './auth';
-import { hashPassword } from './password';
-import { json, readJson, strings } from './util';
+import { authUser, hasPermission } from './auth';
+import { hashPassword, passwordRule, validNewPassword } from './password';
+import { json, readAuthJson, strings } from './util';
 
 type Role = 'owner' | 'admin' | 'member';
+const validColor = (value: unknown): value is string => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+const usernameRule = 'Username must contain 3 to 64 characters.';
+const validUsername = (value: string): boolean => value.length >= 3 && value.length <= 64;
 const fail = (error: string, status = 400): Response => json({ ok: false, error }, status);
 
+function canDelegate(me: PanelUserWithGroup, permissions: string[]): boolean {
+  return me.role === 'owner' || permissions.every((permission) => permission !== '*' && hasPermission(me, permission));
+}
+
+async function canManageAccess(
+  me: PanelUserWithGroup,
+  permissions: string[],
+  groupId: number | null,
+): Promise<boolean> {
+  if (!canDelegate(me, permissions)) return false;
+  if (groupId === null) return true;
+  const group = (await getGroups()).find((entry) => entry.id === groupId);
+  return !!group && canDelegate(me, group.permissions);
+}
+
 async function handleUsers(req: Request, path: string, me: PanelUserWithGroup): Promise<Response | null> {
-  if (!hasPermission(me, 'manage_panel_users')) return json({ error: 'Forbidden: Insufficient permissions to manage panel users.' }, 403);
+  if (!hasPermission(me, 'manage_panel_users'))
+    return json({ error: 'Forbidden: Insufficient permissions to manage panel users.' }, 403);
 
   if (path === '/api/panel/users') {
     if (req.method === 'GET') return json({ users: await getPanelUsers() });
     if (req.method !== 'POST') return null;
 
-    const body = await readJson(req);
+    const body = await readAuthJson(req);
+    if (body instanceof Response) return body;
     const username = String(body.username || '').trim();
-    const password = String(body.password || '');
+    const password = body.password;
     const role = (body.role as Role) || 'member';
-    if (username.length < 3) return fail('Username must be at least 3 characters.');
-    if (password.length < 4) return fail('Password must be at least 4 characters.');
+    if (!validUsername(username)) return fail(usernameRule);
+    if (!validNewPassword(password)) return fail(passwordRule);
     if (await getPanelUserByUsername(username)) return fail('Username is already taken.');
     if (role === 'owner' && me.role !== 'owner') return fail('Only the panel Owner can assign Owner status.', 403);
 
+    if (!['owner', 'admin', 'member'].includes(role)) return fail('Invalid role.');
+    const groupId = body.groupId != null ? Number(body.groupId) : null;
+    const permissions = strings(body.permissions) ?? ['view_dashboard'];
+    if (!(await canManageAccess(me, permissions, groupId))) return fail('Cannot delegate this access.', 403);
+
     const id = await createPanelUser({
       username,
-      passwordHash: hashPassword(password),
+      passwordHash: await hashPassword(password),
       displayName: String(body.displayName || username).trim(),
       role: role === 'owner' ? 'admin' : role,
-      groupId: body.groupId != null ? Number(body.groupId) : null,
-      permissions: strings(body.permissions) ?? ['view_dashboard'],
+      groupId,
+      permissions,
     });
     if (role === 'owner') await setOwner(id);
     return json({ ok: true, user: await getPanelUserById(id), users: await getPanelUsers() });
@@ -49,25 +84,40 @@ async function handleUsers(req: Request, path: string, me: PanelUserWithGroup): 
     return json({ ok: true, users: await getPanelUsers() });
   }
 
+  if (
+    me.role !== 'owner' &&
+    (target.role === 'owner' || !(await canManageAccess(me, target.permissions, target.groupId)))
+  )
+    return fail('Cannot manage an account with greater access.', 403);
+
   if (req.method === 'PUT') {
-    const body = await readJson(req);
+    const body = await readAuthJson(req);
+    if (body instanceof Response) return body;
     const username = body.username !== undefined ? String(body.username).trim() : undefined;
-    const password = body.password ? String(body.password) : undefined;
+    const password = body.password === '' ? undefined : body.password;
     const role = body.role as Role | undefined;
-    if (target.role === 'owner' && me.role !== 'owner') return fail('Only the panel Owner can modify the Owner account.', 403);
-    if (username && username !== target.username) {
+    if (target.role === 'owner' && me.role !== 'owner')
+      return fail('Only the panel Owner can modify the Owner account.', 403);
+    if (username !== undefined && username !== target.username) {
+      if (!validUsername(username)) return fail(usernameRule);
       const dup = await getPanelUserByUsername(username);
       if (dup && dup.id !== id) return fail('Username is already taken.');
     }
-    if (password && password.length < 4) return fail('Password must be at least 4 characters.');
+    if (password !== undefined && !validNewPassword(password)) return fail(passwordRule);
+    if (target.role === 'owner' && role !== undefined && role !== 'owner') return fail('Transfer ownership first.');
+    if (role !== undefined && !['owner', 'admin', 'member'].includes(role)) return fail('Invalid role.');
+    const groupId = body.groupId === undefined ? target.groupId : body.groupId === null ? null : Number(body.groupId);
+    const permissions = strings(body.permissions);
+    if (!(await canManageAccess(me, permissions ?? target.permissions, groupId)))
+      return fail('Cannot delegate this access.', 403);
 
     await updatePanelUser(id, {
       username,
-      passwordHash: password ? hashPassword(password) : undefined,
+      passwordHash: password === undefined ? undefined : await hashPassword(password),
       displayName: body.displayName !== undefined ? String(body.displayName).trim() : undefined,
       role: role === 'owner' ? undefined : role,
-      groupId: body.groupId !== undefined ? (body.groupId !== null ? Number(body.groupId) : null) : undefined,
-      permissions: strings(body.permissions),
+      groupId: body.groupId === undefined ? undefined : groupId,
+      permissions,
     });
     if (role === 'owner' && me.role === 'owner') await setOwner(id);
     return json({ ok: true, user: await getPanelUserById(id), users: await getPanelUsers() });
@@ -91,25 +141,50 @@ async function handleGroups(req: Request, path: string, me: PanelUserWithGroup):
   if (path === '/api/panel/groups') {
     if (req.method === 'GET') return json({ groups: await getGroups() });
     if (req.method !== 'POST') return null;
-    const body = await readJson(req);
+    const body = await readAuthJson(req);
+    if (body instanceof Response) return body;
     const name = String(body.name || '').trim();
-    if (!name) return fail('Group name is required.');
+    if (!name || name.length > 64) return fail('Group name must contain 1 to 64 characters.');
+    if ((await getGroups()).some((entry) => entry.name === name)) return fail('Group name is already taken.');
+    const color = body.color || '#8b5cf6';
+    if (!validColor(color)) return fail('Group color must be a hex color like #8b5cf6.');
+    const permissions = strings(body.permissions) ?? ['view_dashboard'];
+    if (!canDelegate(me, permissions)) return fail('Cannot delegate this access.', 403);
     await createGroup({
       name,
       description: String(body.description || '').trim(),
-      color: String(body.color || '#8b5cf6').trim(),
-      permissions: strings(body.permissions) ?? ['view_dashboard'],
+      color,
+      permissions,
     });
     return groups();
   }
 
   const id = Number(path.replace('/api/panel/groups/', ''));
   if (!(id > 0)) return json({ error: 'Invalid group ID' }, 400);
+  const group = (await getGroups()).find((entry) => entry.id === id);
+  if (!group) return fail('Group not found.', 404);
+  if (!canDelegate(me, group.permissions)) return fail('Cannot manage a group with greater access.', 403);
 
   if (req.method === 'PUT') {
-    const body = await readJson(req);
+    const body = await readAuthJson(req);
+    if (body instanceof Response) return body;
     const text = (v: unknown) => (v !== undefined ? String(v).trim() : undefined);
-    await updateGroup(id, { name: text(body.name), description: text(body.description), color: text(body.color), permissions: strings(body.permissions) });
+    const name = text(body.name);
+    if (name !== undefined) {
+      if (!name || name.length > 64) return fail('Group name must contain 1 to 64 characters.');
+      if ((await getGroups()).some((entry) => entry.id !== id && entry.name === name))
+        return fail('Group name is already taken.');
+    }
+    if (body.color !== undefined && !validColor(body.color))
+      return fail('Group color must be a hex color like #8b5cf6.');
+    const permissions = strings(body.permissions);
+    if (permissions && !canDelegate(me, permissions)) return fail('Cannot delegate this access.', 403);
+    await updateGroup(id, {
+      name,
+      description: text(body.description),
+      color: text(body.color),
+      permissions,
+    });
     return groups();
   }
   if (req.method === 'DELETE') {
@@ -119,7 +194,29 @@ async function handleGroups(req: Request, path: string, me: PanelUserWithGroup):
   return null;
 }
 
-export async function handlePanel(req: Request, path: string, me: PanelUserWithGroup): Promise<Response> {
-  const res = path.startsWith('/api/panel/users') ? await handleUsers(req, path, me) : path.startsWith('/api/panel/groups') ? await handleGroups(req, path, me) : null;
+async function dispatchPanel(req: Request, path: string, me: PanelUserWithGroup): Promise<Response> {
+  const res = path.startsWith('/api/panel/users')
+    ? await handleUsers(req, path, me)
+    : path.startsWith('/api/panel/groups')
+      ? await handleGroups(req, path, me)
+      : null;
   return res ?? json({ error: 'Not found' }, 404);
+}
+
+let pendingAccessChange = Promise.resolve();
+
+export async function handlePanel(req: Request, path: string, me: PanelUserWithGroup): Promise<Response> {
+  if (!/^\/api\/panel\/(users|groups)(?:\/|$)/.test(path)) return json({ error: 'Not found' }, 404);
+  if (!['POST', 'PUT', 'DELETE'].includes(req.method)) return dispatchPanel(req, path, me);
+
+  // Recheck privileges after earlier changes to users and groups have finished.
+  const change = pendingAccessChange.then(async () => {
+    const actor = await authUser(req);
+    return actor ? dispatchPanel(req, path, actor) : json({ error: 'Unauthorized' }, 401);
+  });
+  pendingAccessChange = change.then(
+    () => undefined,
+    () => undefined,
+  );
+  return change;
 }

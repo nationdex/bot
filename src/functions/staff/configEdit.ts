@@ -18,7 +18,7 @@ export default new ForgeFunction({
     },
   ],
   code: `
-  $let[body;$replace[$env[body];null;]]
+  $let[body;$if[$env[body]!=null;$env[body];]]
   $let[root;]
   $if[$isJSON[$get[body]];
     $jsonLoad[configEditRequest;$get[body]]
@@ -26,6 +26,7 @@ export default new ForgeFunction({
   ]
   $if[$and[$get[root]!=config;$get[root]!=keywords];$return[{"status":400,"error":"root must be config or keywords."}]]
   $let[lock;$mutex[acquire;config:$get[root]]]
+  $if[$get[lock]==;$return[{"status":409,"error":"Settings busy."}]]
   $let[current;$if[$get[root]==config;$getGlobalVar[config];$getGlobalVar[keywords]]]
   $let[result;$js[(() => {
     const base = ${JSON.stringify(baseSettings)};
@@ -37,17 +38,21 @@ export default new ForgeFunction({
     const op = String(ctx.getEnvironmentKey('op'));
     const tree = JSON.parse(ctx.getKeyword('current') || 'null') || {};
     const builtin = Reflect.get(base, root);
-    const dig = (obj, path) => path.split('.').reduce((node, k) => (node && typeof node === 'object' ? Reflect.get(node, k) : undefined), obj);
+    const dig = (obj, path) => path.split('.').reduce((node, k) => (node && typeof node === 'object' && Object.hasOwn(node, k) ? Reflect.get(node, k) : undefined), obj);
     const parentOf = (path) => {
       const keys = path.split('.');
       return { node: keys.length > 1 ? dig(tree, keys.slice(0, -1).join('.')) : tree, leaf: keys.at(-1) };
     };
     const value = String(body.value ?? '').trim();
     const path = String(body.path ?? '');
+    if (root === 'config' && path === 'bot.version') return err('Build version is read-only.');
+    if (Array.of(path, String(body.parent ?? '')).some(p => p.split('.').some(k => Array.of('__proto__', 'prototype', 'constructor').includes(k)))) return err('Invalid setting path.');
     const digits = '0123456789abcdefABCDEF';
     const bad = (p, v) => {
       if (v.length > 300) return 'The value is too long (300 characters max).';
       if (root === 'config') {
+        const numeric = { 'auction.feePercent': Array.of(0, 100), 'auction.minIncrementPercent': Array.of(1, 100), 'auction.maxActivePerUser': Array.of(1, 100), 'auction.antiSnipeMs': Array.of(0, 3600000), 'suggestions.maxOpenPerUser': Array.of(1, 100), 'suggestions.cooldownMs': Array.of(0, 86400000), 'spawn.threshold': Array.of(1, 10000) };
+        if (Object.hasOwn(numeric, p)) { const bounds = Reflect.get(numeric, p); const min = bounds.at(0), max = bounds.at(1); if (!v || !Number.isInteger(Number(v)) || Number(v) < min || Number(v) > max) return 'Enter an integer between ' + min + ' and ' + max + '.'; }
         if (p === 'accent' && !(v.length === 7 && v.charAt(0) === '#' && v.slice(1).split('').every((c) => digits.includes(c)))) return 'The accent must be a hex colour like #4000ff.';
         if (p === 'prefix' && !(v.length >= 1 && v.length <= 5 && !v.includes(' '))) return 'The prefix must be 1-5 characters without spaces.';
         if (p === 'logChannel' && v && !(v.length > 14 && v.length < 26 && v.split('').every((c) => c >= '0' && c <= '9'))) return 'The log channel must be a channel ID or empty.';
@@ -62,7 +67,7 @@ export default new ForgeFunction({
     if (op === 'set') {
       let located = parentOf(path);
       const original = dig(builtin, path);
-      if ((!located.node || typeof located.node !== 'object' || !(located.leaf in located.node)) && original !== undefined && typeof original !== 'object') {
+      if ((!located.node || typeof located.node !== 'object' || !Object.hasOwn(located.node, located.leaf)) && original !== undefined && typeof original !== 'object') {
         const keys = path.split('.');
         let cursor = tree;
         keys.slice(0, -1).forEach((k) => {
@@ -73,7 +78,7 @@ export default new ForgeFunction({
         located = parentOf(path);
       }
       const { node, leaf } = located;
-      if (!node || typeof node !== 'object' || !(leaf in node) || typeof Reflect.get(node, leaf) === 'object') return err('That setting does not exist.');
+      if (!node || typeof node !== 'object' || !Object.hasOwn(node, leaf) || typeof Reflect.get(node, leaf) === 'object') return err('That setting does not exist.');
       const problem = bad(path, value);
       if (problem) return err(problem);
       Reflect.set(node, leaf, value);
@@ -86,12 +91,12 @@ export default new ForgeFunction({
       if (problem) return err(problem);
       const node = parent ? dig(tree, parent) : tree;
       if (!node || typeof node !== 'object' || Array.isArray(node)) return err('That group does not exist.');
-      if (key in node) return err('That key already exists.');
+      if (Object.hasOwn(node, key)) return err('That key already exists.');
       Reflect.set(node, key, value);
     } else if (op === 'delete') {
       if (dig(builtin, path) !== undefined) return err('Built-in settings cannot be deleted, only edited.');
       const { node, leaf } = parentOf(path);
-      if (!node || !(leaf in node)) return err('That setting does not exist.');
+      if (!node || !Object.hasOwn(node, leaf)) return err('That setting does not exist.');
       Reflect.deleteProperty(node, leaf);
     } else if (op === 'reset') {
       const original = dig(builtin, path);

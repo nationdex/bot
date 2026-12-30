@@ -1,9 +1,9 @@
 import { ForgeFunction } from '@tryforge/forgescript';
 
+const home = process.env.HOME_GUILD_ID ?? '';
+
 export default new ForgeFunction({
   name: 'homeGuild',
-  // Returns the home server id (HOME_GUILD_ID), or an empty string when it is not set.
-  params: [
-  ],
-  code: `$return[$js[process.env.HOME_GUILD_ID || '']]`,
+  params: [],
+  code: `$return[${/^\d{15,20}$/.test(home) ? home : ''}]`,
 });

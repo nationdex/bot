@@ -11,7 +11,7 @@ export default command('interaction.collectibles.sell', `
   $let[price;$collectiblePrice[$get[id]]]
   $jsonLoad[collectibles;$getUserData[$authorID;collectibleIDs]]
 
-  $onlyIf[$arrayIncludes[collectibles;$get[id]];
+  $onlyIf[$arrayIndexOf[collectibles;$get[id]]!=-1;
     $err[no_collectibles_found;true]
   ]
 
@@ -21,7 +21,7 @@ export default command('interaction.collectibles.sell', `
       $jsonLoad[data;$getUserVar[userCollectibles;$authorID]]
       $jsonLoad[userCollectibles;$env[data;collectibleIDs]]
       $jsonLoad[uniques;$env[data;unique]]
-      $if[$arrayIncludes[userCollectibles;$get[id]]==false;
+      $if[$or[$arrayIndexOf[userCollectibles;$get[id]]==-1;$collectible[$get[id];locked]==true];
         $!mutex[release;inv:$authorID;$get[invLock]]
         $err[no_collectibles_found;true]
         $stop
@@ -29,8 +29,9 @@ export default command('interaction.collectibles.sell', `
       $!jsonDelete[userCollectibles;$arrayIndexOf[userCollectibles;$get[id]]]
       $!jsonSet[data;collectibleIDs;$env[userCollectibles]]
       $arrayMap[userCollectibles;nat;$return[$collectible[$env[nat];id]];nids]
-      $if[$arrayIndexOf[nids;$get[colID]]==-1;
-        $!jsonDelete[data;unique;$arrayIndexOf[uniques;$get[colID]]]
+      $if[$arraySome[nids;n;$env[n]==$get[colID]]==false;
+        $arrayFilter[uniques;u;$env[u]!=$get[colID];uniques]
+        $!jsonSet[data;unique;$env[uniques]]
       ]
       $!jsonSet[data;total;$sub[$env[data;total];1]]
       $!jsonSet[data;$get[class];$sub[$env[data;$get[class]];1]]

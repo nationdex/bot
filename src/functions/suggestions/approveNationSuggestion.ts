@@ -68,7 +68,7 @@ export default new ForgeFunction({
         if (file && fs.existsSync(path.join(staging, file))) return file
         if (!url) return ''
         try {
-          const res = await fetch(url)
+          const res = await fetch(url, { signal: AbortSignal.timeout(8000) })
           const type = String(res.headers.get('content-type') || '')
           const ext = type.includes('png') ? 'png' : type.includes('jpeg') ? 'jpg' : type.includes('webp') ? 'webp' : ''
           if (!res.ok || !ext) return ''

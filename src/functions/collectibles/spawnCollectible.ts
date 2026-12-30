@@ -47,6 +47,7 @@ export default new ForgeFunction({
   $jsonLoad[ids;$collectibleIDs[;$env[class]]]
 
   $onlyIf[$channelExists[$get[ch]]]
+  $onlyIf[$isSendable[$get[ch]]]
   $onlyIf[$channelHasPerms[$get[ch];$botID;ViewChannel;SendMessages;EmbedLinks;AttachFiles]]
   $onlyIf[$arrayLength[ids]>0]
 
@@ -70,7 +71,7 @@ export default new ForgeFunction({
     $footer[Type its name in the chat to catch it!]
     $color[$jsonVar[config;accent]]
   ;true]]
-  
+
   $let[spawnLock;$mutex[acquire;spawn:$guildID]]
   $jsonLoad[config;$getGuildVar[spawnConfig]]
   $!jsonSet[config;caught_by;""]

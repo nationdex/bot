@@ -15,10 +15,13 @@ export default SlashCommand('collectibles.gift', `
   $onlyIf[$userSettings[$get[user];accept_gifts];
     $err[decline_gifts;true]
   ]
-  $onlyIf[$arrayIncludes[collectibles;$get[id]];
+  $onlyIf[$arrayIndexOf[collectibles;$get[id]]!=-1;
     $err[invalid_collectible;true]
   ]
   
+  $onlyIf[$getSpecial[$collectible[$get[id];special];bound]!=true;
+    $interactionReply[This event keeps the catch with its owner.]
+  ]
   $let[msg;$interactionReply[
     $addContainer[
       $addTextDisplay[Please confirm that you want to gift **$userDisplayName[$get[user]]** the following $jsonVar[keywords;collectible.singular]:

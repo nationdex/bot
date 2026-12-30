@@ -1,8 +1,11 @@
-export const auctionConfig = {
+export const auctionDefaults = {
   feePercent: 5,
   minIncrementPercent: 5,
   maxActivePerUser: 5,
   antiSnipeMs: 120_000,
+};
+
+export const auctionConfig = {
   pageSize: 8,
   sweepInterval: '1m',
   durations: [

@@ -27,12 +27,21 @@ export default new ForgeFunction({
   code: `
   $let[user;$env[user]]
   $if[$userExists[$get[user]]==false;$return[{"status":404,"error":"No such Discord user."}]]
-  $let[body;$replace[$env[body];null;]]
-  $let[locked;$if[$or[$env[op]==balance;$env[op]==setting;$env[op]==settingsReset;$env[op]==stat;$env[op]==auction];$mutex[acquire;user:$get[user]];]]
+  $let[body;$if[$env[body]!=null;$env[body];]]
+  $let[locked;$if[$or[$env[op]==balance;$env[op]==setting;$env[op]==settingsReset;$env[op]==stat;$env[op]==auction];$mutex[acquire;user:$get[user]];free]]
+  $if[$get[locked]==;$return[{"status":409,"error":"User busy."}]]
   $let[balance;$getUserVar[balance;$get[user]]]
   $let[settings;$getUserVar[settings;$get[user]]]
   $let[stats;$getUserVar[userStats;$get[user]]]
   $let[auction;$getUserVar[auction;$get[user]]]
+  $let[specials;$getGlobalVar[specials]]
+  $let[editing;$or[$env[op]==editCatch;$env[op]==editNation]]
+  $let[catLock;$if[$get[editing]==true;$mutex[acquire;catalog];]]
+  $let[editLock;$if[$get[catLock]!=;$mutex[acquire;inv:$get[user]];]]
+  $if[$and[$get[editing]==true;$get[editLock]==];
+    $!mutex[release;catalog;$get[catLock]]
+    $return[{"status":409,"error":"Inventory busy."}]
+  ]
   $let[catalog;$getGlobalVar[collectiblesData]]
   $let[inventory;$getUserVar[userCollectibles;$get[user]]]
   $let[cardsDir;$jsonVar[config;paths.cards]]
@@ -59,7 +68,7 @@ export default new ForgeFunction({
       const allowed = { inventory_privacy: new Array('public', 'private'), profile_privacy: new Array('public', 'private'), accept_gifts: new Array('true', 'false') };
       const key = String(body.key ?? '');
       const value = String(body.value ?? '');
-      if (!(Reflect.get(allowed, key) || new Array()).includes(value)) return err('Invalid setting.');
+      if (!(Object.hasOwn(allowed, key) ? Reflect.get(allowed, key) : new Array()).includes(value)) return err('Invalid setting.');
       const cur = JSON.parse(ctx.getKeyword('settings') || 'null') || {};
       Reflect.set(cur, key, value);
       return JSON.stringify({ status: 200, value: cur, setVar: 'settings', data: JSON.stringify(cur) });
@@ -126,7 +135,8 @@ export default new ForgeFunction({
 
     if (op === 'give') {
       const catalog = JSON.parse(ctx.getKeyword('catalog') || 'null') || {};
-      const nation = Reflect.get(catalog.collectibles || {}, String(body.nation ?? ''));
+      const nationId = String(body.nation ?? '');
+      const nation = Object.hasOwn(catalog.collectibles || {}, nationId) ? Reflect.get(catalog.collectibles, nationId) : undefined;
       if (!nation) return err('That nation does not exist.');
       if (!nation.wild_card || !nation.collection_card) return err('That nation has no artwork yet. Upload it with POST /v1/nations/:id/art first.');
       const count = body.count === undefined ? 1 : Number(body.count);
@@ -180,7 +190,7 @@ export default new ForgeFunction({
         targetCatchIds = heldCatchIds;
       } else if (body.nation !== undefined || body.collectible_id !== undefined) {
         const natId = String(body.nation ?? body.collectible_id).trim();
-        if (!Reflect.has(collectibles, natId)) {
+        if (!Object.hasOwn(collectibles, natId)) {
           return err('That nation does not exist in the catalog.');
         }
         targetCatchIds = heldCatchIds;
@@ -188,7 +198,7 @@ export default new ForgeFunction({
         const rawId = String(body.id).trim().toUpperCase();
         if (rawId.length === 7 && heldCatchIds.includes(rawId)) {
           targetCatchIds = new Array(rawId);
-        } else if (Reflect.has(collectibles, String(body.id).trim())) {
+        } else if (Object.hasOwn(collectibles, String(body.id).trim())) {
           targetCatchIds = heldCatchIds;
         } else {
           return err('Send catch (7-character catch ID), catches (array of IDs), or nation (catalog ID).');
@@ -265,10 +275,12 @@ export default new ForgeFunction({
         fieldEdited = true;
       }
 
+      const specials = JSON.parse(ctx.getKeyword('specials') || '{}') || {};
       let newSpecial = undefined;
       if (body.special !== undefined) {
         const s = String(body.special ?? '').trim();
-        newSpecial = s === 'null' || s === 'none' ? '' : s;
+        newSpecial = s === 'null' ? '' : s;
+        if (newSpecial && !Object.hasOwn(specials,newSpecial)) return err('Unknown special.');
         fieldEdited = true;
       }
 
@@ -289,7 +301,7 @@ export default new ForgeFunction({
       let targetNewNation = undefined;
       if (!isNationFilter && (body.nation !== undefined || body.new_nation !== undefined || (body.id !== undefined && !heldCatchIds.includes(String(body.id).trim().toUpperCase())))) {
         const nid = String(body.new_nation ?? body.nation ?? body.id).trim();
-        if (!Reflect.has(collectibles, nid)) return err('Unknown catalog nation: ' + nid);
+        if (!Object.hasOwn(collectibles, nid)) return err('Unknown catalog nation: ' + nid);
         targetNewNation = nid;
         fieldEdited = true;
       }
@@ -308,6 +320,7 @@ export default new ForgeFunction({
 
       for (const row of rows) {
         const catchObj = JSON.parse(row.value) || {};
+        if (catchObj.locked) return err('Unlock the catch before editing.');
         const oldColId = String(catchObj.id);
         const nat = Reflect.get(collectibles, oldColId) || {};
 
@@ -326,7 +339,10 @@ export default new ForgeFunction({
         if (newAttackType !== undefined) catchObj.attack_type = newAttackType;
         if (newHealthType !== undefined) catchObj.health_type = newHealthType;
         if (newCard !== undefined) catchObj.card = newCard;
-        if (newSpecial !== undefined) catchObj.special = newSpecial;
+        if (newSpecial !== undefined) {
+          catchObj.special = newSpecial;
+          catchObj.card = (newSpecial ? Reflect.get(specials,newSpecial).card : nat.regime) + '.png';
+        }
         if (newTimestamp !== undefined) catchObj.timestamp = newTimestamp;
         if (newCaughtIn !== undefined) catchObj.caught_in = newCaughtIn;
 
@@ -387,6 +403,8 @@ export default new ForgeFunction({
   $jsonLoad[p;$get[plan]]
   $if[$env[p;status]!=200;
     $!mutex[release;user:$get[user];$get[locked]]
+    $if[$get[editLock]!=;$!mutex[release;inv:$get[user];$get[editLock]]]
+    $if[$get[catLock]!=;$!mutex[release;catalog;$get[catLock]]]
     $return[$get[plan]]
   ]
   $if[$jsonHas[p;setVar];$setUserVar[$env[p;setVar];$env[p;data];$get[user]]]
@@ -400,7 +418,6 @@ export default new ForgeFunction({
     $!deleteVar[collectible;$env[p;remove]]
   ]
   $if[$jsonHas[p;updates];
-    $let[invLock;$mutex[acquire;inv:$get[user]]]
     $jsonLoad[items;$env[p;updates]]
     $arrayForEach[items;u;
       $setVar[collectible;$env[u;id];$env[u;data]]
@@ -408,12 +425,9 @@ export default new ForgeFunction({
     $if[$jsonHas[p;newInv];
       $setUserVar[userCollectibles;$env[p;newInv];$get[user]]
     ]
-    $!mutex[release;inv:$get[user];$get[invLock]]
-    $if[$jsonHas[p;newCatalog];
-      $let[catLock;$mutex[acquire;catalog]]
-      $setGlobalVar[collectiblesData;$env[p;newCatalog]]
-      $!mutex[release;catalog;$get[catLock]]
-    ]
+    $if[$jsonHas[p;newCatalog];$setGlobalVar[collectiblesData;$env[p;newCatalog]]]
+    $!mutex[release;inv:$get[user];$get[editLock]]
+    $!mutex[release;catalog;$get[catLock]]
   ]
   $jsonLoad[done;{"status":200}]
   $!jsonSet[done;value;$env[p;value]]

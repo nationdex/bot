@@ -59,3 +59,6 @@ tests/
 
 # Release binaries are published on GitHub Releases, never committed
 binaries/
+
+database.pg19/
+.pnd-upgrade-*/

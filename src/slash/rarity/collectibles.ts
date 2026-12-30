@@ -4,6 +4,6 @@ export default SlashCommand('rarity.collectibles', `
   $interactionReply[Loading $jsonVar[keywords;collectible.plural] data...]
 
   $interactionUpdate[
-    $rarityList[collectibles;$option[class];$option[sort_type];1]
+    $rarityList[$option[class];$option[sort_type];1]
   ]
 `);

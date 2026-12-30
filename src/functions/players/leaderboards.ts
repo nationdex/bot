@@ -11,12 +11,6 @@ export default new ForgeFunction({
       required: true
     },
     {
-      name: 'page',
-      // Unused (kept for backwards compatibility)
-      type: 'String',
-      required: false
-    },
-    {
       name: 'class',
       // The rarity class to view the leaderboard of
       type: 'String',
@@ -32,21 +26,18 @@ export default new ForgeFunction({
       $let[rawClass;$toLowerCase[$default[$replace[$env[class];null;];total]]]
       $let[targetClass;$if[$arrayIncludes[classes;$get[rawClass]];$get[rawClass];total]]
       $let[title;$if[$get[targetClass]!=total;$toTitleCase[$get[targetClass]] ]$toTitleCase[$jsonVar[keywords;collectible.plural]] Leaderboard]
-      $let[emoji;]
     ]
 
     $elseIf[$get[type]==value;
       $jsonLoad[db;$default[$searchDB[userCollectibles];[\\]]]
       $let[targetClass;total_value]
       $let[title;$toTitleCase[$jsonVar[keywords;collectible.plural]] Value Leaderboard]
-      $let[emoji;]
     ]
 
     $elseIf[$get[type]==balance;
       $jsonLoad[db;$default[$searchDB[balance];[\\]]]
       $let[targetClass;balance]
       $let[title;$toTitleCase[$jsonVar[keywords;currency.plural]] Leaderboard]
-      $let[emoji;]
     ]
   ]
 
@@ -56,7 +47,6 @@ export default new ForgeFunction({
       const lbType = String(ctx.getKeyword('type') || ctx.getEnvironmentKey('type') || 'collectibles')
       const targetClass = String(ctx.getKeyword('targetClass') || ctx.getEnvironmentKey('targetClass') || 'total')
       const authorID = String(ctx.user?.id || ctx.getKeyword('authorID') || ctx.getEnvironmentKey('authorID') || '')
-      const emoji = String(ctx.getKeyword('emoji') || ctx.getEnvironmentKey('emoji') || '')
 
       const list = new Array()
       for (let i = 0; i < records.length; i++) {
@@ -103,8 +93,7 @@ export default new ForgeFunction({
         const numStr = Number.isInteger(entry.score)
           ? entry.score.toLocaleString('en-US')
           : entry.score.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 2 })
-        const emStr = emoji ? (' ' + emoji) : ''
-        return rank + '. ' + openBr + safeName + closeBr + '(https://discord.com/users/' + entry.id + ') - **' + numStr + '**' + emStr
+        return rank + '. ' + openBr + safeName + closeBr + '(https://discord.com/users/' + entry.id + ') - **' + numStr + '**'
       })
 
       ctx.setEnvironmentKey('lbDisplay', lines.join(String.fromCharCode(10)) || 'Nothing to see here...')

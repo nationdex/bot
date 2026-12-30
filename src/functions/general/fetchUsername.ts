@@ -13,6 +13,8 @@ export default new ForgeFunction({
   code: `
   $let[id;$if[$env[id]!=null;$trim[$env[id]];]]
   $if[$get[id]==;$return[unknown]]
+  $if[$startsWith[$get[id];panel:];$return[$get[id]]]
+  $if[$userExists[$get[id]]==false;$return[unknown]]
   $return[$default[$username[$get[id]];unknown]]
   `,
 });

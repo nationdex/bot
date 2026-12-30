@@ -4,6 +4,6 @@ export default SlashCommand('leaderboard.balance', `
   $interactionReply[Loading $jsonVar[keywords;currency.plural] leaderboard...]
 
   $interactionUpdate[
-    $leaderboards[balance;1]
+    $leaderboards[balance]
   ]
 `);

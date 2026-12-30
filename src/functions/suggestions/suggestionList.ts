@@ -29,79 +29,45 @@ export default new ForgeFunction({
   $let[filter;$default[$replace[$env[filter];null;];open]]
   $let[page;$default[$replace[$env[page];null;];1]]
   $let[viewer;$authorID]
-  $let[all;$listSuggestions[]]
   $let[nationWord;$toTitleCase[$jsonVar[keywords;collectible.singular]]]
   $let[channel;$getGlobalVar[suggestionsChannel;none]]
 
-  $jsonLoad[pageData;$js[
-    (async () => {
-      const NL = String.fromCharCode(10)
-      const kw = (k) => String(ctx.getKeyword(k) ?? '')
-      let all = new Array()
-      try {
-        const v = JSON.parse(kw('all') || 'null')
-        if (Array.isArray(v)) all = v
-      } catch (e) {
-        all = new Array()
-      }
-      const queue = kw('mode') === 'queue'
-      const viewer = kw('viewer')
-      const names = { open: 'All open', nations: 'Open ' + kw('nationWord') + 's', features: 'Open features', mine: 'My suggestions', minenations: 'My ' + kw('nationWord') + 's', minefeatures: 'My features', closed: 'Resolved' }
-      let filter = kw('filter')
-      if (!Reflect.has(names, filter) || (queue && !(filter === 'nations' || filter === 'features'))) filter = 'open'
-      const isOpen = (s) => s.status === 'pending' || s.status === 'changes_requested'
-      const type = filter.endsWith('nations') ? 'nation' : filter.endsWith('features') ? 'feature' : ''
-      const mine = filter.startsWith('mine')
-      const items = all
-        .filter((s) => (type ? s.type === type : true))
-        .filter((s) => (mine ? s.submitterId === viewer : filter === 'closed' ? !isOpen(s) : isOpen(s)))
-        .sort((x, y) => y.voteCount - x.voteCount || x.id - y.id)
-      const size = ${suggestionLimits.pageSize}
-      const pages = Math.max(1, Math.ceil(items.length / size))
-      const page = Math.min(pages, Math.max(1, parseInt(kw('page'), 10) || 1))
-      const word = kw('nationWord')
-      const slice = items.slice((page - 1) * size, page * size)
-      const info = (s) => {
-        const f = s.fields || {}
-        const label = String((s.type === 'nation' ? f.name : f.title) || 'Untitled')
-        return { label, kind: s.type === 'nation' ? word : 'Feature', votes: s.voteCount + ' vote' + (s.voteCount === 1 ? '' : 's'), status: String(s.status).split('_').join(' ') }
-      }
-      const tick = String.fromCharCode(96)
-      const owners = queue
-        ? await Promise.all(slice.map((s) => ctx.client.users.fetch(String(s.submitterId)).then((u) => u.username).catch(() => 'unknown')))
-        : new Array()
-      const lines = slice.map((s, n) => {
-        const i = info(s)
-        return '- **#' + s.id + '** · ' + i.kind + ' · **' + i.label.slice(0, 60) + '** · ' + i.votes + ' · ' + i.status + (queue ? ' · ' + tick + owners.at(n) + tick : '')
-      })
-      const options = slice.map((s) => {
-        const i = info(s)
-        return { id: String(s.id), name: ('#' + s.id + ' · ' + i.label).slice(0, 100), desc: (i.kind + ' · ' + i.votes + ' · ' + i.status).slice(0, 100) }
-      })
-      return JSON.stringify({
-        text: lines.length ? lines.join(NL) : 'No suggestions match this filter.',
-        filter,
-        label: Reflect.get(names, filter),
-        page,
-        pages,
-        total: items.length,
-        options,
-      })
-    })()
-  ]]
-
-  $let[f;$env[pageData;filter]]
-  $let[page;$env[pageData;page]]
-  $let[pages;$env[pageData;pages]]
-  $jsonLoad[options;$env[pageData;options]]
+  $jsonLoad[labels;{"open":"All open","nations":"Open $get[nationWord]s","features":"Open features","mine":"My suggestions","minenations":"My $get[nationWord]s","minefeatures":"My features","closed":"Resolved"}]
+  $let[f;$get[filter]]
+  $if[$or[$jsonHas[labels;$get[f]]==false;$and[$get[mode]==queue;$get[f]!=nations;$get[f]!=features]];$let[f;open]]
+  $let[type;$if[$endsWith[$get[f];nations];nation;$if[$endsWith[$get[f];features];feature;]]]
+  $jsonLoad[all;$listSuggestions[$get[type]]]
+  $if[$startsWith[$get[f];mine];
+    $arrayFilter[all;s;$env[s;submitterId]==$get[viewer];matches]
+  ;
+    $let[open;$checkCondition[$get[f]!=closed]]
+    $arrayFilter[all;s;$or[$env[s;status]==pending;$env[s;status]==changes_requested]==$get[open];matches]
+  ]
+  $let[total;$arrayLength[matches]]
+  $let[pages;$max[1;$ceil[$divide[$get[total];${suggestionLimits.pageSize}]]]]
+  $let[page;$if[$isInteger[$get[page]];$max[1;$min[$get[page];$get[pages]]];1]]
+  $let[end;$multi[$get[page];${suggestionLimits.pageSize}]]
+  $arraySlice[matches;visible;$sub[$get[end];${suggestionLimits.pageSize}];$get[end]]
+  $arrayCreate[lines]
+  $arrayMap[visible;s;
+    $let[title;$default[$if[$env[s;type]==nation;$env[s;fields;name];$env[s;fields;title]];Untitled]]
+    $let[kind;$if[$env[s;type]==nation;$get[nationWord];Feature]]
+    $let[summary;$env[s;voteCount] vote$if[$env[s;voteCount]!=1;s] · $replace[$env[s;status];_; ]]
+    $!arrayPush[lines;- **#$env[s;id]** · $get[kind] · **$cropText[$get[title];0;60]** · $get[summary]$if[$get[mode]==queue; · \`$fetchUsername[$env[s;submitterId]]\`]]
+    $jsonLoad[opt;{}]
+    $!jsonSet[opt;id;"$env[s;id]"]
+    $!jsonSet[opt;name;$cropText[#$env[s;id] · $get[title];0;100]]
+    $!jsonSet[opt;desc;$cropText[$get[kind] · $get[summary];0;100]]
+    $return[$env[opt]]
+  ;options]
   $let[p;$if[$get[mode]==queue;q;b]]
 
   $return[
     $addContainer[
       $addTextDisplay[## $if[$get[mode]==queue;Suggestion queue;Suggestions]
--# $env[pageData;total] result$if[$env[pageData;total]!=1;s] · $env[pageData;label]]
+-# $get[total] result$if[$get[total]!=1;s] · $env[labels;$get[f]]]
       $addSeparator
-      $addTextDisplay[$env[pageData;text]]
+      $addTextDisplay[$default[$arrayJoin[lines;$decodeURIComponent[%0A]];No suggestions match this filter.]]
       $if[$get[mode]==queue;
         $addSeparator
         $addTextDisplay[- **Public channel:** $if[$or[$get[channel]==none;$get[channel]==];Posting is disabled;<#$get[channel]>]

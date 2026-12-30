@@ -40,8 +40,8 @@ export default new ForgeFunction({
 
   $addActionRow
   $addStringSelectMenu[blacklist-type-$get[owner];Switch between users and servers]
-  $addOption[Users ($blacklistCount[user]);Blacklisted users;user;;$checkCondition[$get[type]==user]]
-  $addOption[Servers ($blacklistCount[guild]);Blacklisted servers;guild;;$checkCondition[$get[type]==guild]]
+  $addOption[Users ($env[pg;users]);Blacklisted users;user;;$checkCondition[$get[type]==user]]
+  $addOption[Servers ($env[pg;guilds]);Blacklisted servers;guild;;$checkCondition[$get[type]==guild]]
 
   $if[$arrayLength[items]>0;
     $addActionRow

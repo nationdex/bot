@@ -7,22 +7,28 @@ export default new ForgeFunction({
   ],
   code: `
   $let[dir;$jsonVar[config;paths.cards]]
-  $let[catalog;$collectiblesData[collectibles]]
-  $return[$js[
-    const fs = require('fs');
-    const dir = ctx.getKeyword('dir');
-    const nations = Object.values(JSON.parse(ctx.getKeyword('catalog') || 'null') || {});
-    const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.toLowerCase().endsWith('.png')).sort() : new Array();
-    JSON.stringify(files.map((file) => {
-      const id = file.slice(0, -4);
-      return {
-        id,
-        name: id.charAt(0).toUpperCase() + id.slice(1).split('_').join(' '),
-        file,
-        url: '/v1/cards/' + encodeURIComponent(id) + '/image',
-        nationsCount: nations.filter((n) => n && n.regime === id).length,
-      };
-    }))
-  ]]
+  $arrayCreate[files]
+  $if[$isDirectory[$get[dir]];$jsonLoad[files;$readDir[$get[dir]]]]
+  $arraySort[files;sorted]
+  $jsonLoad[nations;$collectiblesData[collectibles]]
+  $jsonLoad[ids;$jsonKeys[nations]]
+  $jsonLoad[counts;{}]
+  $arrayForEach[ids;nation;
+    $let[regime;$env[nations;$env[nation];regime]]
+    $if[$get[regime]!=;$!jsonSet[counts;$get[regime];$sum[$default[$env[counts;$get[regime]];0];1]]]
+  ]
+  $arrayMap[sorted;file;
+    $if[$endsWith[$toLowerCase[$env[file]];.png];
+      $let[id;$cropText[$env[file];0;$sub[$charCount[$env[file]];4]]]
+      $jsonLoad[item;{}]
+      $!jsonSet[item;id;"$get[id]"]
+      $!jsonSet[item;name;"$toUpperCase[$cropText[$get[id];0;1]]$replace[$cropText[$get[id];1;$charCount[$get[id]]];_; ]"]
+      $!jsonSet[item;file;$env[file]]
+      $!jsonSet[item;url;/v1/cards/$encodeURIComponent[$get[id]]/image]
+      $!jsonSet[item;nationsCount;$default[$env[counts;$get[id]];0]]
+      $return[$env[item]]
+    ]
+  ;cards]
+  $return[$env[cards]]
   `,
 });

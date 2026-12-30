@@ -22,20 +22,21 @@ export default new ForgeFunction({
   $let[name;$trim[$env[name]]]
   $if[$hasCap[$get[actor];access.manage]==false;$return[denied]]
   $if[$accessRate[$get[actor]]==rate;$return[rate]]
-  $let[nameOk;$js[
-    const n = ctx.getKeyword('name');
-    const first = 'abcdefghijklmnopqrstuvwxyz';
-    n.length >= 2 && n.length <= 32 && first.includes(n.charAt(0)) && n.split('').every((c) => (first + '0123456789_-').includes(c))
-  ]]
-  $if[$get[nameOk]==false;$return[invalid]]
+  $if[$or[$get[name]==;$get[name]==constructor;$get[name]==prototype];$return[invalid]]
+  $if[$replaceRegex[$get[name];$decodeURIComponent[${encodeURIComponent('^[a-z][a-z0-9_-]{1,31}$')}];;]!=;$return[invalid]]
   $if[$get[name]==owner;$return[protected]]
-  $let[caps;$js[
-    const known = '${accessCapabilities.join(',')}'.split(',');
-    const list = Array.from(new Set(String(ctx.getEnvironmentKey('capabilities')).split(',').map((c) => c.trim()).filter((c) => c)));
-    const valid = (c) => c === '*' || known.includes(c) || (c.endsWith('.*') && known.some((k) => k.startsWith(c.slice(0, -1))));
-    list.length > 0 && list.every(valid) ? JSON.stringify(list) : ''
-  ]]
-  $if[$get[caps]==;$return[unknown]]
+  $arrayLoad[known;,;${accessCapabilities.join(',')}]
+  $arrayLoad[requested;,;$env[capabilities]]
+  $arrayCreate[capList]
+  $arrayForEach[requested;rawCap;
+    $let[cap;$trim[$env[rawCap]]]
+    $if[$and[$get[cap]!=;$arrayIncludes[capList;$get[cap]]==false];
+      $!arrayPush[capList;$get[cap]]
+    ]
+  ]
+  $if[$arrayLength[capList]==0;$return[unknown]]
+  $if[$arrayEvery[capList;cap;$or[$env[cap]==*;$arrayIncludes[known;$env[cap]];$and[$endsWith[$env[cap];.*];$arraySome[known;c;$startsWith[$env[c];$cropText[$env[cap];0;$sub[$charCount[$env[cap]];1]]]]]]]==false;$return[unknown]]
+  $let[caps;$jsonStringify[capList]]
   $let[verdict;$accessCheck[$accessCaps[$get[actor]];$get[caps]]]
   $if[$get[verdict]!=ok;$return[$get[verdict]]]
   $jsonLoad[current;$accessData]
@@ -47,7 +48,6 @@ export default new ForgeFunction({
   ]
   $let[lock;$mutex[acquire;access]]
   $jsonLoad[acc;$accessData]
-  $jsonLoad[capList;$get[caps]]
   $!jsonSet[acc;roles;$get[name];$env[capList]]
   $jsonLoad[remRoles;$if[$jsonHas[acc;removedRoles];$env[acc;removedRoles];{}]]
   $if[$isArray[$env[remRoles]];

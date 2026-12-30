@@ -3,15 +3,15 @@ import { SlashCommand } from '../../core/define/slashes';
 export default SlashCommand('collectibles.duplicates', `
   $let[rawClass;$toLowerCase[$default[$replace[$option[class];null;];]]]
   $let[class;$if[$isValidClass[$get[rawClass]];$get[rawClass];]]
-  $let[special;$option[special]]
   $jsonLoad[collectibles;$getUserData[$authorID;collectibleIDs]]
-  $jsonLoad[specials;$getGlobalVar[specials]]
   $jsonLoad[data;{}]
   $let[maxCount;0]
   $let[topColID;]
+  $jsonLoad[catalog;$collectiblesData[collectibles]]
   $arrayForEach[collectibles;nat;
-    $let[colID;$collectible[$env[nat];id]]
-    $if[$or[$get[class]==;$collectibleInfo[$get[colID];class]==$get[class]];
+    $jsonLoad[caught;$getVar[collectible;$env[nat]]]
+    $let[colID;$env[caught;id]]
+    $if[$or[$get[class]==;$env[catalog;$get[colID];class]==$get[class]];
       $if[$jsonHas[data;$get[colID]];
         $let[newTotal;$sum[$env[data;$get[colID];total];1]]
         $!jsonSet[data;$get[colID];total;$get[newTotal]]
@@ -22,7 +22,7 @@ export default SlashCommand('collectibles.duplicates', `
           "collectibles": {}
         }]
       ]
-      $!jsonSet[data;$get[colID];collectibles;$env[nat];$sum[$collectible[$env[nat];attack];$collectible[$env[nat];health]]]
+      $!jsonSet[data;$get[colID];collectibles;$env[nat];$sum[$env[caught;attack];$env[caught;health]]]
       $if[$get[newTotal]>$get[maxCount];
         $let[maxCount;$get[newTotal]]
         $let[topColID;$get[colID]]
@@ -38,8 +38,7 @@ export default SlashCommand('collectibles.duplicates', `
   ]
   $let[colID;$get[topColID]]
   $jsonLoad[colData;$env[data;$get[colID]]]
-  $jsonLoad[collectibles;$sortData[$env[colData;collectibles];;desc]]
-  $jsonLoad[nids;$jsonKeys[collectibles]]
+  $jsonLoad[nids;$rankedIDs[$env[colData;collectibles];;desc]]
   $arrayMap[nids;nat;$return[\`#$env[nat]\` $getSpecial[$collectible[$env[nat];special];emoji]$appEmoji[$collectibleInfo[$collectible[$env[nat];id];emoji_id]] ATK: $appEmoji[$collectible[$env[nat];attack_type]] **$collectible[$env[nat];attack]** | HP: $appEmoji[$collectible[$env[nat];health_type]] **$collectible[$env[nat];health]**];natDisp]
   $arraySlice[natDisp;natDisp;0;10]
   

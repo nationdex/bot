@@ -1,3 +1,4 @@
+import { version } from '../../../package.json';
 import { slashCommand } from '../../core/define/slashes';
 
 export default slashCommand('about', `
@@ -14,7 +15,7 @@ $jsonVar[config;bot.description]]
       $addSeparator
       $addTextDisplay[**Stats**
 **$collectiblesData[total]** $jsonVar[keywords;collectible.plural] to collect • **$guildCount** servers • **$totalPlayers** players • **$collectiblesData[total_caught]** $jsonVar[keywords;collectible.plural] caught
-Version **$jsonVar[config;bot.version]**
+Version **${version}**
 Uptime: **$parseMS[$uptime;2]**]
       $addTextDisplay[**Maintainers**
 $arrayJoin[lines;

@@ -25,95 +25,54 @@ export default new ForgeFunction({
   $if[$guildExists[$get[guild]]==false;
     $return[{"status":404,"error":"The bot is not in that Discord guild or the guild was not found."}]
   ]
-  $let[body;$replace[$env[body];null;]]
-  $let[lock;$mutex[acquire;spawn:$get[guild]]]
-  $let[current;$getGuildVar[spawnConfig;$get[guild]]]
-  $let[plan;$js[(() => {
-    const err = (msg) => JSON.stringify({ status: 400, error: msg });
-    let body = {};
-    try {
-      body = JSON.parse(ctx.getKeyword('body') || 'null') || {};
-    } catch (e) {
-      return err('The body is not valid JSON.');
-    }
-    if (typeof body !== 'object' || Array.isArray(body)) return err('The body must be a JSON object.');
-
-    const guildId = ctx.getKeyword('guild');
-    const cur = JSON.parse(ctx.getKeyword('current') || 'null') || {};
-    cur.config_channel = cur.config_channel ?? '';
-    cur.status = cur.status ?? 'enabled';
-    cur.weight = Number(cur.weight) || 0;
-
-    let edited = false;
-
-    // 1. Channel (channel / spawn_channel / config_channel)
-    let channelVal = body.channel !== undefined ? body.channel : (body.config_channel !== undefined ? body.config_channel : body.spawn_channel);
-    if (channelVal !== undefined) {
-      if (channelVal === null || channelVal === '') {
-        cur.config_channel = '';
-        edited = true;
-      } else {
-        const chStr = String(channelVal).trim();
-        if (!chStr.split('').every((c) => c >= '0' && c <= '9') || chStr.length < 15 || chStr.length > 25) {
-          return err('Invalid channel ID.');
-        }
-        const ch = ctx.client?.channels?.cache?.get(chStr);
-        if (ch && ch.guildId && ch.guildId !== guildId) {
-          return err('That channel belongs to a different server.');
-        }
-        cur.config_channel = chStr;
-        edited = true;
-      }
-    }
-
-    // 2. Status (status / enabled / spawn)
-    let statusVal = body.status !== undefined ? body.status : (body.enabled !== undefined ? body.enabled : body.spawn);
-    if (statusVal !== undefined) {
-      if (statusVal === true || statusVal === 'enabled' || statusVal === 'enable') {
-        cur.status = 'enabled';
-        edited = true;
-      } else if (statusVal === false || statusVal === 'disabled' || statusVal === 'disable') {
-        cur.status = 'disabled';
-        edited = true;
-      } else {
-        return err('status must be enabled or disabled.');
-      }
-    }
-
-    // 3. Weight (optional spawn weight accumulator)
-    if (body.weight !== undefined) {
-      const wStr = String(body.weight).trim();
-      if (!wStr.split('').every((c) => c >= '0' && c <= '9')) return err('weight must be a non-negative whole number.');
-      const n = parseInt(wStr, 10);
-      if (n > 1000000) return err('weight is too large.');
-      cur.weight = n;
-      edited = true;
-    }
-
-    if (!edited) {
-      return err('Send at least one of: channel (or config_channel/spawn_channel), status (or enabled), weight.');
-    }
-
-    return JSON.stringify({
-      status: 200,
-      value: {
-        guild: guildId,
-        config_channel: cur.config_channel,
-        status: cur.status,
-        weight: cur.weight
-      },
-      data: JSON.stringify(cur)
-    });
-  })()]]
-  $jsonLoad[p;$get[plan]]
-  $if[$env[p;status]!=200;
-    $!mutex[release;spawn:$get[guild];$get[lock]]
-    $return[$get[plan]]
+  $if[$isJSON[$env[body]]==false;$return[{"status":400,"error":"Expected a JSON object."}]]
+  $jsonLoad[request;$env[body]]
+  $let[channelKey;$if[$jsonHas[request;channel];channel;$if[$jsonHas[request;config_channel];config_channel;spawn_channel]]]
+  $let[statusKey;$if[$jsonHas[request;status];status;$if[$jsonHas[request;enabled];enabled;spawn]]]
+  $let[hasChannel;$jsonHas[request;$get[channelKey]]]
+  $let[hasStatus;$jsonHas[request;$get[statusKey]]]
+  $let[hasWeight;$jsonHas[request;weight]]
+  $if[$or[$get[hasChannel]==true;$get[hasStatus]==true;$get[hasWeight]==true]==false;
+    $return[{"status":400,"error":"Send a channel, status or weight."}]
   ]
-  $setGuildVar[spawnConfig;$env[p;data];$get[guild]]
+  $if[$get[hasChannel];
+    $let[channel;$trim[$env[request;$get[channelKey]]]]
+    $if[$get[channel]==null;$let[channel;]]
+    $if[$get[channel]!=;
+      $if[$replaceRegex[$get[channel];^\\\\d{15,20}$;;]!=;$return[{"status":400,"error":"Invalid channel ID."}]]
+      $if[$channelExists[$get[channel]]==false;$return[{"status":400,"error":"Unknown channel."}]]
+      $if[$or[$channelGuildID[$get[channel]]!=$get[guild];$isSendable[$get[channel]]==false];
+        $return[{"status":400,"error":"Select a sendable channel on this server."}]
+      ]
+    ]
+  ]
+  $if[$get[hasStatus];
+    $let[status;$env[request;$get[statusKey]]]
+    $arrayLoad[on;,;true,enabled,enable]
+    $arrayLoad[off;,;false,disabled,disable]
+    $if[$and[$arrayIndexOf[on;$get[status]]==-1;$arrayIndexOf[off;$get[status]]==-1];
+      $return[{"status":400,"error":"Status must be enabled or disabled."}]
+    ]
+  ]
+  $if[$get[hasWeight];
+    $let[weight;$trim[$env[request;weight]]]
+    $if[$or[$isInteger[$get[weight]]==false;$get[weight]<0;$get[weight]>1000000];
+      $return[{"status":400,"error":"Weight must be a whole number from 0 to 1000000."}]
+    ]
+  ]
+  $let[lock;$mutex[acquire;spawn:$get[guild]]]
+  $if[$get[lock]==;$return[{"status":409,"error":"Spawn settings are busy."}]]
+  $jsonLoad[current;$getGuildVar[spawnConfig;$get[guild]]]
+  $if[$get[hasChannel];$!jsonSet[current;config_channel;"$get[channel]"]]
+  $if[$get[hasStatus];$!jsonSet[current;status;$if[$arrayIndexOf[on;$get[status]]!=-1;enabled;disabled]]]
+  $if[$get[hasWeight];$!jsonSet[current;weight;$sum[$get[weight];0]]]
+  $setGuildVar[spawnConfig;$env[current];$get[guild]]
   $!mutex[release;spawn:$get[guild];$get[lock]]
-  $jsonLoad[done;{"status":200}]
-  $!jsonSet[done;value;$env[p;value]]
-  $return[$env[done]]
+  $jsonLoad[value;{"guild":"$get[guild]","config_channel":"$env[current;config_channel]"}]
+  $!jsonSet[value;status;$default[$env[current;status];enabled]]
+  $!jsonSet[value;weight;$default[$env[current;weight];0]]
+  $jsonLoad[result;{"status":200}]
+  $!jsonSet[result;value;$env[value]]
+  $return[$env[result]]
   `,
 });

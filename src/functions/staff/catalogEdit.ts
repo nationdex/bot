@@ -24,31 +24,21 @@ export default new ForgeFunction({
     },
   ],
   code: `
-  $let[catalog;$getGlobalVar[collectiblesData]]
-  $let[emojiIn;$js[(() => {
-    try {
-      const b = JSON.parse(String(ctx.getEnvironmentKey('body') ?? '').replace(/^null$/, '') || 'null') || {};
-      const op = String(ctx.getEnvironmentKey('op'));
-      if (!new Array('nationAdd', 'nationEdit').includes(op) || b.emoji_id === undefined) return '';
-      const em = String(b.emoji_id).trim();
-      if (!em) return '';
-      if (op === 'nationEdit') {
-        const id = String(ctx.getEnvironmentKey('id') ?? '').replace(/^null$/, '');
-        const cat = JSON.parse(String(ctx.getKeyword('catalog') ?? '') || 'null') || {};
-        const cur = Reflect.get(cat.collectibles || {}, id);
-        if (cur && String(cur.emoji_id).trim() === em) return '';
-      }
-      return em;
-    } catch (e) {
-      return '';
-    }
-  })()]]
-  $if[$get[emojiIn]!=;
-    $if[$emojiExists[$get[emojiIn]]==false;$return[{"status":400,"error":"No application or server emoji has that ID. Send the emoji ID, and upload the emoji to the application or to a server the bot is in first."}]]
+  $if[$and[$or[$env[op]==nationAdd;$env[op]==nationEdit];$isJSON[$env[body]]];
+    $jsonLoad[request;$env[body]]
+    $let[emojiIn;$trim[$env[request;emoji_id]]]
+    $if[$get[emojiIn]!=;
+      $let[previous;$if[$env[op]==nationEdit;$collectibleInfo[$env[id];emoji_id];]]
+      $if[$and[$get[emojiIn]!=$get[previous];$emojiExists[$get[emojiIn]]==false];$return[{"status":400,"error":"No application or server emoji has that ID. Upload the emoji to the application or a server the bot is in first."}]]
+    ]
   ]
   $let[lock;$mutex[acquire;catalog]]
+  $if[$get[lock]==;$return[{"status":409,"error":"Catalog busy."}]]
   $let[catalog;$getGlobalVar[collectiblesData]]
   $let[specials;$getGlobalVar[specials]]
+  $if[$or[$env[op]==cardAddSpecial;$env[op]==cardEdit];
+    $let[schedule;$specialEvent[validate;$get[specials]]]
+  ]
   $let[cardsDir;$jsonVar[config;paths.cards]]
   $let[iconsDir;$jsonVar[config;paths.icons]]
   $let[spawnDir;$jsonVar[config;paths.spawn_art]]
@@ -142,7 +132,7 @@ export default new ForgeFunction({
       return found;
     };
     const nameTaken = (name, own) => Object.keys(collectibles).some((k) => k !== own && String(Reflect.get(collectibles, k).name || '').toLowerCase() === name.toLowerCase());
-    const nation = Reflect.get(collectibles, id);
+    const nation = Object.hasOwn(collectibles, id) ? Reflect.get(collectibles, id) : undefined;
     const plainName = (n) => n.length > 0 && n.length <= 80 && !n.includes('/') && !n.includes(String.fromCharCode(92)) && !n.startsWith('.') && !n.includes('..');
     const artExists = (dir, n) => plainName(n) && fs.existsSync(path.join(dir, n));
     const artKeys = new Array('wild_card', 'collection_card');
@@ -164,12 +154,17 @@ export default new ForgeFunction({
         if (r.error) return err(400, r.error);
         Reflect.set(values, key, r.value);
       }
+      for (const key of new Array('short_name', 'credits', 'capacity_name', 'capacity_description', 'translations')) {
+        const r = coerce(key, Reflect.get(body, key));
+        if (r.error) return err(400, r.error);
+        Reflect.set(values, key, r.value);
+      }
       const cls = String(body.class ?? '');
       if (!classes.includes(cls)) return err(400, 'Unknown category: ' + cls);
       if (nameTaken(values.name, '')) return err(400, 'A nation named ' + values.name + ' already exists.');
-      const lower = values.name.toLowerCase();
-      const catchList = Array.isArray(body.catch_names) ? body.catch_names.map((x) => String(x).trim().toLowerCase()).filter(Boolean) : (Array.isArray(body.catching_names) ? body.catching_names.map((x) => String(x).trim().toLowerCase()).filter(Boolean) : new Array(lower));
-      const transList = Array.isArray(body.translations) ? body.translations.map((x) => String(x).trim().toLowerCase()).filter(Boolean) : new Array();
+      const givenNames = coerce('catching_names', body.catch_names ?? body.catching_names).value;
+      const catchList = givenNames.length ? givenNames : new Array(values.name.toLowerCase());
+      const transList = values.translations;
       const taken = clash(catchList.concat(transList), '');
       if (taken) return err(400, taken);
       const artIssue = artProblem(body);
@@ -189,20 +184,20 @@ export default new ForgeFunction({
         rarity: values.rarity,
         weight: values.rarity,
         name: values.name,
-        short_name: body.short_name ? String(body.short_name).trim() : null,
+        short_name: values.short_name || null,
         regime: reg,
         economy: econ,
         collection_card: String(body.collection_card ?? ''),
         wild_card: String(body.wild_card ?? ''),
-        capacity_name: String(body.capacity_name ?? '').trim(),
-        capacity_description: String(body.capacity_description ?? '').trim(),
-        credits: String(body.credits ?? '').trim(),
+        capacity_name: values.capacity_name,
+        capacity_description: values.capacity_description,
+        credits: values.credits,
         attack: values.attack,
         health: values.health,
         emoji_id: values.emoji_id,
-        translations: Array.from(new Set(transList)),
-        catch_names: Array.from(new Set(catchList)),
-        catching_names: Array.from(new Set(catchList)),
+        translations: transList,
+        catch_names: catchList,
+        catching_names: catchList,
         global_caught: typeof body.global_caught === 'number' ? Math.max(0, Math.floor(body.global_caught)) : 0,
         price: typeof body.price === 'number' ? Math.max(0, Math.floor(body.price)) : 0,
         sell_price: typeof body.sell_price === 'number' ? Math.max(0, Math.floor(body.sell_price)) : 0
@@ -396,6 +391,9 @@ export default new ForgeFunction({
       return done({ id: name, name: name.charAt(0).toUpperCase() + name.slice(1).split('_').join(' '), file: name + '.png' });
     }
     if (op === 'cardAddSpecial') {
+      const schedule = JSON.parse(kw('schedule'));
+      if (schedule.error) return err(400, schedule.error);
+      if (schedule.nation && !Object.hasOwn(collectibles,schedule.nation)) return err(400, 'Unknown event nation.');
       const name = String(body.name ?? '').trim();
       if (!safe(name)) return err(400, 'Special names use letters, numbers, - and _ (40 max).');
       const specialsObj = JSON.parse(kw('specials') || 'null') || {};
@@ -408,7 +406,9 @@ export default new ForgeFunction({
       if (rawImage) {
         const v = validatePng(rawImage);
         if (v.error) return err(400, v.error);
-        writePng(path.join(kw('cardsDir'), cardName + '.png'), v.buf);
+        const target = path.join(kw('cardsDir'), cardName + '.png');
+        if (fs.existsSync(target)) return err(400, 'That background already exists. Select it from Background to reuse it.');
+        writePng(target, v.buf);
       } else {
         if (!fs.existsSync(path.join(kw('cardsDir'), cardName + '.png'))) {
           return err(400, 'Send an image (data or image) for the special card background, or specify an existing card.');
@@ -418,8 +418,9 @@ export default new ForgeFunction({
       const entry = {
         name: dispName,
         card: cardName,
+        uploaded_background: !!rawImage,
         emoji: body.emoji ? String(body.emoji).trim() : '',
-        rarity: typeof body.rarity === 'number' ? body.rarity : (typeof body.chance === 'number' ? body.chance : 0),
+        ...schedule,
         catch_phrase: body.catch_phrase ? String(body.catch_phrase).trim() : '',
         credits: body.credits ? String(body.credits).trim() : ''
       };
@@ -430,27 +431,32 @@ export default new ForgeFunction({
       if (!safe(id)) return err(400, 'Invalid card name.');
       const specialsObj = JSON.parse(kw('specials') || 'null') || {};
       const fileExists = fs.existsSync(path.join(kw('cardsDir'), id + '.png'));
-      const specialKey = Object.keys(specialsObj).find((k) => k.toLowerCase() === id.toLowerCase());
-      const specialExists = Boolean(specialKey);
-      if (!fileExists && !specialExists) return err(404, 'That card does not exist.');
-
+      if (Object.hasOwn(specialsObj, id)) {
+        const schedule = JSON.parse(kw('schedule'));
+        if (schedule.error) return err(400, schedule.error);
+        if (schedule.nation && !Object.hasOwn(collectibles,schedule.nation)) return err(400, 'Unknown event nation.');
+        if ((body.name && body.name !== id) || body.data || body.image || body.card !== undefined) return err(400, 'Special IDs and artwork are fixed.');
+        const entry = Reflect.get(specialsObj, id);
+        Object.assign(entry, schedule);
+        if (body.display_name !== undefined) entry.name = String(body.display_name ?? '').trim() || id;
+        for (const field of new Array('emoji', 'catch_phrase', 'credits')) {
+          if (Object.hasOwn(body, field)) Reflect.set(entry, field, String(Reflect.get(body, field) ?? '').trim());
+        }
+        return done({ id, name: entry.name, card: entry.card }, { specials: specialsObj });
+      }
+      if (!fileExists) return err(404, 'That card does not exist.');
       const newNameRaw = body.name !== undefined ? String(body.name).trim() : '';
       const rawImage = body.data || body.image;
-      const hasSpecialFields = body.emoji !== undefined || body.rarity !== undefined || body.chance !== undefined || body.catch_phrase !== undefined || body.credits !== undefined || body.card !== undefined || body.display_name !== undefined;
-
-      if (!newNameRaw && !rawImage && !hasSpecialFields) {
-        return err(400, 'Send at least one valid field to update (name, image/data, or special properties).');
-      }
-
+      if (Object.keys(body).some((key) => !new Array('name','image','data').includes(key))) return err(400, 'Choose an existing special to edit.');
+      if (!newNameRaw && !rawImage) return err(400, 'Send a name or image.');
       let targetId = id;
-      let targetSpecialKey = specialKey;
       let specialsChanged = false;
 
       if (newNameRaw && newNameRaw !== id) {
         if (!safe(newNameRaw)) return err(400, 'Names use letters, numbers, - and _ (40 max).');
         if (fs.existsSync(path.join(kw('cardsDir'), newNameRaw + '.png'))) return err(400, 'A card named ' + newNameRaw + ' already exists.');
         const newKey = newNameRaw.toLowerCase();
-        if (Reflect.get(specialsObj, newKey) && newKey !== (specialKey ? specialKey.toLowerCase() : '')) {
+        if (Reflect.get(specialsObj, newKey)) {
           return err(400, 'A special named ' + newNameRaw + ' already exists.');
         }
 
@@ -464,16 +470,6 @@ export default new ForgeFunction({
             c.regime = newNameRaw;
           }
         });
-
-        if (specialExists && specialKey) {
-          const oldEntry = Reflect.get(specialsObj, specialKey);
-          Reflect.deleteProperty(specialsObj, specialKey);
-          oldEntry.name = body.display_name ? String(body.display_name).trim() : (newNameRaw.charAt(0).toUpperCase() + newNameRaw.slice(1).split('_').join(' '));
-          if (oldEntry.card === id) oldEntry.card = newNameRaw;
-          Reflect.set(specialsObj, newKey, oldEntry);
-          targetSpecialKey = newKey;
-          specialsChanged = true;
-        }
 
         Object.keys(specialsObj).forEach((k) => {
           const s = Reflect.get(specialsObj, k);
@@ -492,35 +488,7 @@ export default new ForgeFunction({
         writePng(path.join(kw('cardsDir'), targetId + '.png'), v.buf);
       }
 
-      if (hasSpecialFields) {
-        if (!targetSpecialKey) {
-          targetSpecialKey = targetId.toLowerCase();
-          Reflect.set(specialsObj, targetSpecialKey, {
-            name: targetId.charAt(0).toUpperCase() + targetId.slice(1).split('_').join(' '),
-            card: targetId,
-            emoji: '',
-            rarity: 0,
-            catch_phrase: '',
-            credits: ''
-          });
-        }
-        const sEntry = Reflect.get(specialsObj, targetSpecialKey);
-        if (sEntry) {
-          if (body.display_name !== undefined) sEntry.name = String(body.display_name).trim();
-          if (body.emoji !== undefined) sEntry.emoji = String(body.emoji).trim();
-          if (body.rarity !== undefined || body.chance !== undefined) sEntry.rarity = Number(body.rarity ?? body.chance);
-          if (body.catch_phrase !== undefined) sEntry.catch_phrase = String(body.catch_phrase).trim();
-          if (body.credits !== undefined) sEntry.credits = String(body.credits).trim();
-          if (body.card !== undefined) {
-            let sc = String(body.card).trim();
-            if (sc.toLowerCase().endsWith('.png')) sc = sc.slice(0, -4);
-            sEntry.card = sc;
-          }
-          specialsChanged = true;
-        }
-      }
-
-      const dispName = targetSpecialKey && Reflect.get(specialsObj, targetSpecialKey) ? Reflect.get(specialsObj, targetSpecialKey).name : (targetId.charAt(0).toUpperCase() + targetId.slice(1).split('_').join(' '));
+      const dispName = targetId.charAt(0).toUpperCase() + targetId.slice(1).split('_').join(' ');
       return done({ id: targetId, name: dispName, file: targetId + '.png' }, {
         specials: specialsChanged ? specialsObj : undefined
       });
@@ -530,7 +498,7 @@ export default new ForgeFunction({
       const used = Object.keys(collectibles).filter((k) => Reflect.get(collectibles, k).regime === id).map((k) => '#' + k);
       if (used.length) return err(400, 'Still used by ' + used.slice(0, 8).join(', ') + (used.length > 8 ? '...' : '') + '. Change those nations first.');
       const specialsObj = JSON.parse(kw('specials') || 'null') || {};
-      if (Object.values(specialsObj).some((s) => s && (String(s.card ?? '').endsWith(id + '.png') || String(s.card ?? '') === id))) return err(400, 'A special uses this background.');
+      if (Object.values(specialsObj).some((s) => s && new Array(id, id + '.png').includes(String(s.card ?? '')))) return err(400, 'A special uses this background.');
       fs.rmSync(path.join(kw('cardsDir'), id + '.png'));
       return JSON.stringify({ status: 200, value: {} });
     }

@@ -1,4 +1,4 @@
-import { RouteDefinition } from '@nationdex/api';
+import type { RouteDefinition } from '@nationdex/api';
 
 const route: RouteDefinition = {
   url: 'v1/cards/:id/image',
@@ -6,9 +6,10 @@ const route: RouteDefinition = {
   code: `
   $let[id;$getParameter[0]]
   $jsonLoad[cards;$cardList]
-  $arrayMap[cards;card;$return[$env[card;id]];ids]
-  $if[$and[$get[id]!=;$arrayIncludes[ids;$get[id]]];
-    $!writeHeader[Cache-Control;public, max-age=3600]
+  $arrayCreate[ids]
+  $arrayForEach[cards;card;$!arrayPush[ids;$env[card;id]]]
+  $if[$and[$get[id]!=;$arrayIndexOf[ids;$get[id]]!=-1];
+
     $sendFile[$jsonVar[config;paths.cards]/$get[id].png]
   ;
     $writeStatus[404;Not Found]

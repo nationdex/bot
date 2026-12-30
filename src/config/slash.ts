@@ -7,7 +7,7 @@ import {
 import { variables } from './variables';
 import { auctionConfig } from './auction';
 import { RegistrationType } from '@tryforge/forgescript';
-import { accessCommand } from './access';
+import { accessCommand, apiCommand } from './access';
 import { blacklistGroups } from './blacklist';
 import { suggestionAdminCommand, suggestionsCommand } from './suggestions';
 
@@ -23,7 +23,7 @@ export interface SlashOptionConfig {
   min_length?: number;
   max_length?: number;
   channel_types?: ChannelType[];
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 export interface SlashSubcommandConfig {
@@ -33,17 +33,18 @@ export interface SlashSubcommandConfig {
   options?: SlashOptionConfig[];
   integration_types?: ApplicationIntegrationType[];
   contexts?: InteractionContextType[];
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 export interface SlashSubcommandGroupConfig {
   name: string;
   description: string;
   subcommands: Record<string, SlashSubcommandConfig>;
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 export interface SlashCommandConfig {
+  type?: RegistrationType;
   name: string;
   description: string;
   tags?: string[];
@@ -54,7 +55,7 @@ export interface SlashCommandConfig {
   options?: SlashOptionConfig[];
   subcommands?: Record<string, SlashSubcommandConfig>;
   subcommandGroups?: Record<string, SlashSubcommandGroupConfig>;
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 export const slashes = {
@@ -234,8 +235,8 @@ export const slashes = {
       },
       progress: {
         name: 'progress',
-        description: `View your ${variables.keywords.collectible.singular} collection progress`,
-        tags: ['completion', 'progress', 'dex'],
+        description: `Browse owned and missing ${variables.keywords.collectible.plural} and check collection completion by class`,
+        tags: ['list', 'completion', 'progress', 'inventory'],
         options: [
           {
             type: ApplicationCommandOptionType.User,
@@ -480,4 +481,5 @@ export const slashes = {
   suggestions: suggestionsCommand,
 
   access: accessCommand,
+  api: apiCommand,
 };
